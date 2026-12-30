@@ -71,8 +71,9 @@ DECLARE item harness.feature_plan;BEGIN
  PERFORM harness.feature_authorize(p_repo,true);
  SELECT * INTO item FROM harness.feature_plan WHERE repository_id=p_repo AND parent_issue=p_parent AND version=p_version FOR UPDATE;
  IF item.publication IS NULL OR p_version<>(SELECT max(version) FROM harness.feature_plan WHERE repository_id=p_repo AND parent_issue=p_parent)
- OR btrim(p_comment->>'body',E' \r\n\t')<>'#하네스분해승인 F'||lpad(p_version::text,GREATEST(2,length(p_version::text)),'0')
- OR p_comment->>'created_at'<>p_comment->>'updated_at'
+ OR btrim(p_comment->>'body',E' \r\n\t') IS DISTINCT FROM '#하네스분해승인 F'||lpad(p_version::text,GREATEST(2,length(p_version::text)),'0')
+ OR p_comment->>'created_at' IS NULL OR p_comment->>'updated_at' IS NULL
+ OR p_comment->>'created_at' IS DISTINCT FROM p_comment->>'updated_at'
  OR (p_comment->>'created_at')::timestamptz<(item.publication->>'created_at')::timestamptz
  OR NOT EXISTS(SELECT 1 FROM harness.execution_scope WHERE role_name=session_user AND repository_id=p_repo AND owner_user_id=(p_comment#>>'{user,id}')::bigint)
  THEN RAISE EXCEPTION 'FEATURE_EXACT_OWNER_APPROVAL_REQUIRED';END IF;

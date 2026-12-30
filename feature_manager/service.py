@@ -44,7 +44,6 @@ class Service:
         state,profile,source,api=self._parent(intake_id);directory=self.root/'.harness-runs/features'/f'{profile["repository_id"]}-{state["issue_number"]}'
         with locked(directory):
             count_path=directory/'generation.json';count=json.loads(count_path.read_text())['attempts'] if count_path.exists() else 0
-            if count>=4:raise FeatureError('FEATURE_PROPOSAL_ATTEMPT_LIMIT')
             phase=directory/f'proposal-{count+1}';phase.mkdir()
             write(count_path,{'attempts':count+1,'status':'GENERATING'})
             parent_folder=Path(state['workspace']);before=self._source_snapshot(parent_folder)
