@@ -1,0 +1,54 @@
+# Harness Workflows
+
+로컬 Codex 하네스의 GitHub 메타데이터 수집, 승인된 상위 기능의 하위 작업 집계와 재사용 워크플로입니다. 원격 AI 실행, PR 머지와 이슈 종료는 제공하지 않습니다.
+
+## 표시와 실행을 분리합니다
+
+- 하위 이슈가 열려 있는 동안에도 요구사항 확정, 분석, 구현, PR과 실제 확인의 현재 단계를 집계합니다.
+- 이슈가 닫혔어도 검증과 회고 증거가 없으면 `종료됨, 검증 미완료`로 표시합니다.
+- 8단계 확인이 끝나도 개발자가 이슈를 닫지 않았으면 `개발자 종료 대기`입니다.
+- 상위 기능 완료에는 필수 하위 작업과 별도의 전체 통합 확인 및 회고가 필요합니다.
+- 단계 증거는 로컬 하네스 전용 역할만 기록합니다. GitHub 수집 역할은 원문 상태를 수집하고 요약만 게시합니다.
+- 댓글 체크박스와 AI 문장을 읽어서 실행 승인이나 검증 완료로 해석하지 않습니다.
+
+## 다른 저장소에서 사용
+
+각 저장소에 작은 호출 워크플로를 두고 `.github/workflows/harness-metadata.yml`을 `workflow_call`로 호출합니다. 호출 파일의 `uses`와 `implementation_ref`에 같은 검토한 전체 커밋 SHA를 지정합니다. 저장소 이름, 숫자 ID, 소유자 ID는 호출부에 고정합니다.
+
+```yaml
+jobs:
+  harness:
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    uses: Kosw6/harness-workflows/.github/workflows/harness-metadata.yml@FULL_REVIEWED_COMMIT_SHA
+    with:
+      repository: OWNER/REPOSITORY
+      repository_id: 'NUMERIC_REPOSITORY_ID'
+      owner_id: 'NUMERIC_OWNER_ID'
+      implementation_ref: FULL_REVIEWED_COMMIT_SHA
+    secrets:
+      neon_ingest_url: ${{ secrets.HARNESS_NEON_INGEST_URL }}
+```
+
+호출부의 트리거는 `issues`, `issue_comment`, `pull_request_target`, PR 리뷰와 수동 스냅샷입니다. PR 이벤트에서도 호출 저장소나 PR의 소스를 체크아웃하지 않고 이 공통 저장소의 고정 SHA 코드만 실행합니다. 이벤트 본문은 JSON 데이터로만 읽습니다.
+
+각 저장소는 자기 행에만 접근하는 별도 `harness_ingest_*` DB 계정을 사용해야 합니다. DB 소유자와 로컬 작업 실행 계정의 접속값을 Secret에 넣지 않습니다. 공개 공통 저장소에 Secret, 연결 문자열, 실제 실행 이력과 개인 환경파일은 포함하지 않습니다.
+
+## 상위 기능 계획
+
+상위 S 명세를 확정한 뒤 로컬 `feature_manager`가 하위 작업과 의존성을 제안합니다. 개발자가 `#하네스분해승인 F01`로 확정한 뒤 별도 명령으로 하위 이슈와 관계를 생성합니다. 분해안 승인으로 코드 구현이 시작되지는 않습니다. 각 하위 작업은 S 및 A를 별도로 승인합니다.
+
+첫 버전은 한 저장소 안의 상위 및 하위 이슈를 관리합니다. 다른 저장소에서도 같은 워크플로를 재사용할 수 있지만, 여러 저장소를 가로지르는 하나의 상위 기능은 GitHub App 권한과 저장소 간 정책을 별도로 설계해야 합니다.
+
+`MERGED` 의존성은 선행 PR 머지와 검증된 버전을, `BEHAVIOR_VERIFIED`는 실제 환경 확인까지 요구합니다. 순환 의존성, 자신에 대한 의존성과 상위 완료 조건 누락을 거절합니다. 실행 직전에 GitHub 원본과 승인한 그래프를 다시 대조합니다.
+
+## 검증
+
+```sh
+python -m pip install -r requirements.txt
+PYTHONPATH=.:shared python -m unittest discover -s tests -q
+```
+
+테스트는 합성 자료와 대역으로 실행하며 모델, 실제 GitHub와 DB가 필요하지 않습니다. SQL 마이그레이션은 기존 하네스 메타데이터 및 실행 큐 스키마를 전제로 하며 DB 소유자가 별도 적용합니다.

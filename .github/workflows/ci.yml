@@ -1,0 +1,16 @@
+name: Shared harness contract tests
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Run isolated metadata and aggregation tests
+        run: |
+          python3 -m venv "$RUNNER_TEMP/harness-ci"
+          "$RUNNER_TEMP/harness-ci/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: -r requirements.txt
+          PYTHONPATH=.:shared "$RUNNER_TEMP/harness-ci/bin/python" -m unittest discover -s tests -q

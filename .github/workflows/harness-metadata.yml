@@ -1,0 +1,70 @@
+name: Reusable harness metadata and feature progress
+on:
+  workflow_call:
+    inputs:
+      repository:
+        required: true
+        type: string
+      repository_id:
+        required: true
+        type: string
+      owner_id:
+        required: true
+        type: string
+      implementation_ref:
+        description: Same full commit SHA as the reusable workflow reference
+        required: true
+        type: string
+    secrets:
+      neon_ingest_url:
+        required: true
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+jobs:
+  metadata:
+    if: github.repository == inputs.repository && github.repository_id == inputs.repository_id
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      HARNESS_EXPECTED_REPOSITORY: ${{ inputs.repository }}
+      HARNESS_EXPECTED_REPOSITORY_ID: ${{ inputs.repository_id }}
+      HARNESS_EXPECTED_OWNER_ID: ${{ inputs.owner_id }}
+    steps:
+      - name: Validate fixed shared source reference
+        env:
+          HARNESS_SHARED_REF: ${{ inputs.implementation_ref }}
+        run: |
+          python3 - <<'PY'
+          import os,re
+          if not re.fullmatch('[a-f0-9]{40}',os.environ['HARNESS_SHARED_REF']):
+              raise SystemExit('A full shared implementation commit SHA is required')
+          PY
+      - name: Check out shared trusted implementation only
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: Kosw6/harness-workflows
+          ref: ${{ inputs.implementation_ref }}
+          path: harness-shared
+          persist-credentials: false
+      - name: Install pinned database driver
+        run: |
+          python3 -m venv "$RUNNER_TEMP/harness-shared-venv"
+          "$RUNNER_TEMP/harness-shared-venv/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: -r harness-shared/requirements.txt
+      - name: Verify shared contracts without credentials
+        env:
+          PYTHONPATH: harness-shared:harness-shared/shared
+        run: '"$RUNNER_TEMP/harness-shared-venv/bin/python" -m unittest discover -s harness-shared/tests -q'
+      - name: Collect metadata, never execute issue or PR code
+        env:
+          PYTHONPATH: harness-shared:harness-shared/shared
+          HARNESS_NEON_INGEST_URL: ${{ secrets.neon_ingest_url }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: '"$RUNNER_TEMP/harness-shared-venv/bin/python" harness-shared/shared/ingest_github.py'
+      - name: Update approved parent feature summaries
+        env:
+          PYTHONPATH: harness-shared:harness-shared/shared
+          HARNESS_NEON_INGEST_URL: ${{ secrets.neon_ingest_url }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: '"$RUNNER_TEMP/harness-shared-venv/bin/python" -m shared.feature_reporter'
