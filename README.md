@@ -72,3 +72,12 @@ PYTHONPATH=.:$LOCAL_HARNESS_ROOT:$LOCAL_HARNESS_ROOT/trader-ai-q93 python -m uni
 
 SQL 013은 기존 메타데이터·실행 권한 스키마가 있는 환경에 DB 소유자가 적용합니다.
 수집 역할에는 실행권을 추가하지 않습니다. 환경파일, 실행 이력, 연결 문자열은 별도로 관리합니다.
+
+
+## 명세 응답 개수 제한 보완
+
+`requirement_intake`는 기존 로컬 `task_registration`, `task_queue`, `approval_bridge` 및 엔진과 함께 설치하는 명세 단계다.
+응답 목록 개수는 제한하지 않으며 형식, 원문 인용, 고유 ID, 전체 문서 크기와 승인 경계는 검증한다.
+[원인과 상태 기록 변경](docs/specification-contract-fix.md)을 참고한다. 기존 실패 작업은 자동 재실행하지 않는다.
+순수 계약 테스트는 공통 CI에서 실행한다. `local_tests/requirements`의 상태 통합 테스트는 기존 로컬 하네스와 함께 실행한다.
+관리 화면의 상태 표시 변경은 `local-control/specification-status.patch`로 제공한다.

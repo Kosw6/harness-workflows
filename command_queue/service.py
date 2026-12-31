@@ -117,7 +117,10 @@ class Service:
             status='NEEDS_REVIEW' if verified else 'REJECTED'
             failed={}
             if verified and request['action']!='NOTICE':
-                failed['followups']=self.followups(request,[{'action':'NOTICE','parameters':{'result':{'status':status,'details':{'reason':code}},'command_action':request['action'],'target':request['target']}}])
+                details={'reason':code}
+                from requirement_intake.contracts import SpecificationError
+                if isinstance(error,SpecificationError) and error.context:details['validation']=error.context
+                failed['followups']=self.followups(request,[{'action':'NOTICE','parameters':{'result':{'status':status,'details':details},'command_action':request['action'],'target':request['target']}}])
             try:self.store.call('finish',repo,request['command_id'],token,status,failed,code)
             except Exception:pass
             return {'status':status,'command_id':request['command_id'],'reason':code}
@@ -128,7 +131,9 @@ class Service:
         marker='<!-- harness-command:'+request['source']['parent_command']+' -->'
         lines=['# 하네스 댓글 명령 처리 결과','',f'요청: `{action}`',f'결과: **{result["status"]}**','']
         details=result.get('details',{});target=p.get('target','')
-        if result['status'] in {'NEEDS_REVIEW','REJECTED'}:lines+=['처리를 보류했습니다. 자동으로 모델이나 외부 쓰기를 다시 실행하지 않습니다.','사유: `'+details.get('reason','COMMAND_REVIEW_REQUIRED')+'`','관리자에서 실행 이력과 현재 원문을 확인해 복구해주세요.']
+        if result['status'] in {'NEEDS_REVIEW','REJECTED'}:
+            lines+=['처리를 보류했습니다. 자동으로 모델이나 외부 쓰기를 다시 실행하지 않습니다.','사유: `'+details.get('reason','COMMAND_REVIEW_REQUIRED')+'`','관리자에서 실행 이력과 현재 원문을 확인해 복구해주세요.']
+            if details.get('validation'):lines+=['검증 위치와 조건: `'+json.dumps(details['validation'],ensure_ascii=False,sort_keys=True)+'`']
         elif result['status']=='ALREADY_MANAGED':lines+=['이미 접수된 이슈입니다. 기존 제안과 현재 단계를 확인해주세요. 새 모델 호출은 하지 않았습니다.']
         elif action=='PARENT_START':lines+=['상위 작업으로 접수했습니다. 다음 요구사항 제안을 준비합니다.']
         elif action=='SPEC_PUBLISH':
