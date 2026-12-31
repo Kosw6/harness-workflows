@@ -12,6 +12,7 @@ from task_registration.service import git,write
 from .contracts import SpecificationError,digest,label,parse_command,validate,render,schema
 from .store import RequirementStore,locked,policy
 from .prompts import prompt
+from .scope import resolve_scope,task_scope
 
 INTAKE=re.compile(r'^intake-[a-z0-9-]{1,70}$')
 
@@ -85,9 +86,11 @@ def check_repository(github,profile,number):
 
 
 class IntakeService:
-    def __init__(self,root,*,github=None,store=None,provider=None):
+    def __init__(self,root,*,github=None,store=None,provider=None,scope_reader=None):
         self.root=Path(root).resolve();self.directory=self.root/'.harness-runs/requirements'
         self.github_override=github;self.store=store or RequirementStore(root);self.provider_override=provider;self.local_only_test=store is not None
+        # 기존 대역 테스트는 DB 없이 유지하고, 실서비스는 실행 등록부의 역할을 사용한다.
+        self.scope_reader=scope_reader or (lambda state,profile:task_scope() if self.local_only_test else resolve_scope(self.root,state,profile))
 
     def _load(self,identity):
         if not isinstance(identity,str) or not INTAKE.fullmatch(identity):raise SpecificationError('SPEC_INTAKE_ID_INVALID')
@@ -152,6 +155,7 @@ class IntakeService:
             state,profile,folder=self._load(identity)
             if state['status'] not in {'SPEC_READY','SPEC_REVISION_REQUESTED'}:raise SpecificationError('SPEC_GENERATION_STATE_INVALID')
             if state['attempts']>=policy(self.root)['max_proposal_attempts']:raise SpecificationError('SPEC_ATTEMPT_LIMIT')
+            specification_scope=self.scope_reader(state,profile)
             github,issue=self._context(state,profile);before=self._workspace_snapshot(state)
             if before['status']:raise SpecificationError('SPEC_WORKSPACE_NOT_CLEAN')
             feedback=[]
@@ -163,6 +167,7 @@ class IntakeService:
                 feedback.append(value)
             if len(feedback)>20 or sum(len(item['body'].encode()) for item in feedback)>40_000:raise SpecificationError('SPEC_FEEDBACK_TOO_LARGE')
             source={'issue':issue,'issue_url':state['issue_url'],'base_commit':state['base_commit'],'profile_sha256':state['profile_sha256'],'feedback':feedback}
+            source['specification_scope']=specification_scope
             if state.get('progress_contract_version') in (1,2):source['progress_contract_version']=state['progress_contract_version']
             previous=read_json(folder/'draft.json')['document'] if (folder/'draft.json').exists() else None
             state.update(status='SPEC_GENERATING',attempts=state['attempts']+1,model_started=False,model_completed=False,
@@ -187,6 +192,7 @@ class IntakeService:
                 failure_stage='SOURCE_RECHECK'
                 if self._workspace_snapshot(state)!=before:raise SpecificationError('SPEC_READ_ONLY_SOURCE_CHANGED')
                 self._context(state,profile)
+                if self.scope_reader(state,profile)!=specification_scope:raise SpecificationError('SPEC_SCOPE_CHANGED')
                 for item in feedback:
                     if comment_view(github.get_comment(item['id']))!=item:raise SpecificationError('SPEC_FEEDBACK_CHANGED')
                 markdown=render(document,source);content_hash=digest({'document':document,'markdown':markdown,'source':source})
@@ -297,6 +303,8 @@ class IntakeService:
         state,profile,folder=self._load(identity);binding=local_binding(self.root,identity)
         validate_live(self.root,binding,profile,state['issue_number'],self._github(profile),self.store)
         draft=read_json(folder/'draft.json');candidates=draft['document']['registration_candidates']
+        if draft['source'].get('specification_scope',{}).get('level')=='PARENT':
+            raise SpecificationError('SPEC_PARENT_REQUIRES_FEATURE_DECOMPOSITION')
         result={'profile_id':state['profile_id'],'issue_number':state['issue_number'],'allowed_files':candidates['files'],
                 'verification_tests':candidates['tests'],'request_id':uuid.uuid4().hex,'specification':binding}
         from task_registration.service import Registrar
