@@ -98,6 +98,8 @@ class Service:
         if self._parent(record['source']['intake_id'])[2]!=record['source']:raise FeatureError('FEATURE_REQUIREMENTS_CHANGED')
         api=self.api_override or api_for(self.root,profile)
         if check_comment(api.get_comment(record['publication']['id']),profile,parent)!=record['publication']:raise FeatureError('FEATURE_PUBLICATION_CHANGED')
+        from .command_revisions import revision_pending
+        if revision_pending(profile,parent,record,api):return {'status':'FEATURE_REVISION_REQUESTED','version':record['version'],'implementation_started':False}
         command='#하네스분해승인 '+label(record['version'])
         for comment in api.comments(parent):
             if (comment.get('body') or '').strip()!=command:continue

@@ -52,3 +52,23 @@ PYTHONPATH=.:shared python -m unittest discover -s tests -q
 ```
 
 테스트는 합성 자료와 대역으로 실행하며 모델, 실제 GitHub와 DB가 필요하지 않습니다. SQL 마이그레이션은 기존 하네스 메타데이터 및 실행 큐 스키마를 전제로 하며 DB 소유자가 별도 적용합니다.
+
+
+## GitHub 댓글로 로컬 실행 제어
+
+`command_queue`는 기존 로컬 하네스의 `requirement_intake`, `task_registration`,
+`approval_bridge`, `task_queue`와 함께 설치하는 어댑터입니다. 이 저장소만으로 Codex를 실행하지 않습니다.
+원문 수집 Actions는 그대로 두고, 실행 함수 권한은 로컬 실행 역할에만 부여합니다.
+
+[댓글 명령과 전체 순서](docs/github-comment-commands.md), [Go 연결부](local-control/README.md)를 참고하세요.
+기존 이슈에는 새 `#하네스상위` 댓글로 접수합니다. S/F/A 승인과 구현 시작은 각각 검증합니다.
+이 버전을 배포해도 기존 실행이나 Q93을 자동 편입하지 않습니다. PR 머지와 이슈 종료는 개발자가 합니다.
+
+공통 CI는 순수 계약 검증을 실행합니다. 기존 로컬 하네스가 설치된 환경에서는 다음 대역 테스트도 실행합니다.
+
+```sh
+PYTHONPATH=.:$LOCAL_HARNESS_ROOT:$LOCAL_HARNESS_ROOT/trader-ai-q93 python -m unittest discover -s local_tests/commands -q
+```
+
+SQL 013은 기존 메타데이터·실행 권한 스키마가 있는 환경에 DB 소유자가 적용합니다.
+수집 역할에는 실행권을 추가하지 않습니다. 환경파일, 실행 이력, 연결 문자열은 별도로 관리합니다.

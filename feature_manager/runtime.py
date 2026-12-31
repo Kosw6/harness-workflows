@@ -32,6 +32,8 @@ def verify_project(root,profile,snapshot,store,api):
         current=check_comment(api.get_comment(record[key]['id']),profile,snapshot['parent_issue'])
         if current!=record[key]:raise FeatureError('FEATURE_APPROVAL_OR_PUBLICATION_CHANGED')
     if (record['approval']['body'] or '').strip()!='#하네스분해승인 '+label(snapshot['version']):raise FeatureError('FEATURE_EXACT_OWNER_APPROVAL_REQUIRED')
+    from .command_revisions import revision_pending
+    if revision_pending(profile,snapshot['parent_issue'],record,api):raise FeatureError('FEATURE_REVISION_PENDING')
     return record
 
 def dependencies(snapshot,key,api):
