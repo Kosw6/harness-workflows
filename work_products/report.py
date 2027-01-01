@@ -123,6 +123,8 @@ def complete(harness, state, plan, provider, prompt):
     document = provider.execute(prompt+ANALYSIS_GUIDANCE+
         '\n조사 결과를 지정 JSON으로 반환한다. 파일을 수정하지 않는다. '
         '확인한 내용은 findings에 등록 저장소의 실제 경로와 행 범위를 붙인다. '
+        'references의 start와 end는 참고 CLI가 실제 반환한 start_line과 end_line 범위 안에서 지정한다. '
+        '긴 구간은 나누어 조회하고 여러 references로 기록한다. 잘린 요청 구간 전체를 확인했다고 쓰지 않는다. '
         '확인하지 못한 내용은 영향과 다음 확인을 unknowns에 남긴다. '
         '모든 완료 조건을 findings 또는 unknowns에 대응시키며 실제 코드 테스트 통과를 주장하지 않는다.',
         schema(criteria), phase='implementation-1', writable=False,

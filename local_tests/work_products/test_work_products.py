@@ -95,6 +95,13 @@ class ContractTests(unittest.TestCase):
     def test_schema_constrains_criteria(self):
         shape=schema(['AC01','AC02'])
         self.assertEqual(['AC01','AC02'],shape['properties']['findings']['items']['properties']['criteria']['items']['enum'])
+    def test_truncated_source_read_is_not_complete_evidence(self):
+        value=report();value['findings'][0]['references'][0]['end']=256
+        h=SimpleNamespace(root=Path.cwd()/'task')
+        with patch('harness_context.resolver.ContextResolver.query',return_value={'harness_reference':{'result':{
+                'start_line':1,'end_line':200,'truncated':True,'text':'실제로 읽은 일부 원문'}}}):
+            with self.assertRaisesRegex(HarnessError,'SOURCE_RANGE_INVALID'):
+                sources_for(h,{'reference_context':{'snapshot_sha256':'a'*64}},value)
     def test_legacy_spec_is_not_inferred_from_empty_tests(self):
         with tempfile.TemporaryDirectory() as temp:
             draft={'document':{'registration_candidates':{'files':['src/a.py'],'tests':[]}}}
