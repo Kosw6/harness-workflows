@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import Mock
 from feature_manager.model import validate,aggregate,render_summary,FeatureError,children_signature
 from feature_manager.api import API
-from feature_manager.report import publish
+from feature_manager.report import publish,marker
 
 def task(key='T01',deps=None,criteria=None):
     return {'key':key,'title':key+' 작업','goal':'사용자 흐름을 완성한다','scope':['해당 기능'],
@@ -86,11 +86,12 @@ class Progress(unittest.TestCase):
 
 class Reports(unittest.TestCase):
     def setUp(self):
-        self.value=snapshot();self.record={'repository_id':4400,'parent_issue':10,'version':1,'report_number':1,'body':'요약','body_sha256':'a'*64,'status':'RESERVED','new_reservation':True}
+        self.value=snapshot();self.record={'repository_id':4400,'parent_issue':10,'version':1,'report_number':1,'body':'요약','body_sha256':'a'*64,'status':'RESERVED','new_reservation':True,'previous_report':None}
         self.store=Mock();self.api=Mock();self.api.repo='example/project';self.api.comments.return_value=[]
         self.store.call.side_effect=lambda name,*args:copy.deepcopy(self.value if name=='snapshot' else self.record if name=='reserve_report' else None)
         def comment(number,body):return {'id':5,'body':body,'html_url':'https://github.com/example/project/issues/10#issuecomment-5','issue_url':'https://api.github.com/repos/example/project/issues/10'}
         self.api.comment.side_effect=comment
+        self.api.get_comment.side_effect=lambda identity:comment(10,'요약\n\n'+marker(self.record))
     def test_new_reservation_posts_once(self):
         self.assertEqual('PUBLISHED',publish(self.store,self.api,4400,10)['status']);self.api.comment.assert_called_once()
     def test_unknown_reservation_does_not_repost(self):
@@ -105,10 +106,10 @@ class Reports(unittest.TestCase):
         from feature_manager.report import marker
         self.record.update(status='UNKNOWN',new_reservation=False)
         item={'id':5,'body':'요약\n\n'+marker(self.record),'html_url':'https://github.com/example/project/issues/10#issuecomment-5','issue_url':'https://api.github.com/repos/example/project/issues/10'}
-        self.api.comments.return_value=[item];self.api.get_comment.return_value=item
+        self.api.comments.return_value=[item];self.api.get_comment.side_effect=None;self.api.get_comment.return_value=item
         self.assertEqual('PUBLISHED',publish(self.store,self.api,4400,10)['status']);self.api.comment.assert_not_called()
     def test_edited_report_is_rejected(self):
-        self.record.update(status='PUBLISHED',comment={'id':5});self.api.get_comment.return_value={'id':5,'body':'변경됨'}
+        self.record.update(status='PUBLISHED',comment={'id':5});self.api.get_comment.side_effect=None;self.api.get_comment.return_value={'id':5,'body':'변경됨'}
         with self.assertRaisesRegex(FeatureError,'CHANGED'):publish(self.store,self.api,4400,10)
 
 class APIBoundary(unittest.TestCase):

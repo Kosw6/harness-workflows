@@ -104,3 +104,10 @@ F에는 확정 S 한 건과 승인 이후의 필요한 개발자 의견만 전�
 `feature-input-policy.json`으로 개발자 의견과 초기 입력 한도를 조절하며 `null`이면 해당 검사를 해제한다.
 [설정과 이력 보존](docs/feature-input-policy.md), [설정 예시](feature-input-policy.example.json)를 참고한다.
 `local_tests/feature_input`은 기존 로컬 하네스와 `LOCAL_HARNESS_ROOT`를 설정한 환경에서 실행한다.
+
+
+## 진행 요약 댓글 갱신
+
+같은 F 버전의 진행 요약은 최신 댓글 한 개를 갱신하며 DB에 이전 본문과 댓글 스냅샷을 보존합니다.
+본문이 같으면 쓰기를 생략하고, 사람이 수정했거나 전송 결과가 불명확한 댓글은 자동으로 덮어쓰거나 재전송하지 않습니다.
+SQL 015를 먼저 적용한 뒤 [적용과 검증](docs/feature-summary-updates.md)에 따라 코드와 소비 워크플로의 고정 SHA를 갱신합니다.

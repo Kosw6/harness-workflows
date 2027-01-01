@@ -1,4 +1,4 @@
-"""GitHub의 고정 API만 사용한다. PATCH 이슈 종료, PR 머지와 코드 실행은 없다."""
+"""고정된 API와 요약 댓글 갱신만 허용한다. 이슈 종료와 PR 머지 API는 제공하지 않는다."""
 import json
 import re
 from urllib.request import Request,build_opener,HTTPRedirectHandler
@@ -16,7 +16,10 @@ class API:
         if path!='/repos/'+self.repo and not path.startswith('/repos/'+self.repo+'/'):raise FeatureError('FEATURE_API_SCOPE_REJECTED')
         suffix=path[len('/repos/'+self.repo):]
         if method=='POST' and not re.fullmatch(r'/issues|/issues/[1-9][0-9]*/(?:comments|sub_issues|dependencies/blocked_by)',suffix):raise FeatureError('FEATURE_API_WRITE_NOT_ALLOWED')
-        if method not in {'GET','POST'}:raise FeatureError('FEATURE_API_METHOD_NOT_ALLOWED')
+        if method=='PATCH' and (not re.fullmatch(r'/issues/comments/[1-9][0-9]*',suffix)
+            or not isinstance(payload,dict) or set(payload)!={'body'} or not isinstance(payload['body'],str)):
+            raise FeatureError('FEATURE_API_WRITE_NOT_ALLOWED')
+        if method not in {'GET','POST','PATCH'}:raise FeatureError('FEATURE_API_METHOD_NOT_ALLOWED')
         request=Request('https://api.github.com'+path,method=method,data=json.dumps(payload,ensure_ascii=False).encode() if payload is not None else None,
             headers={'Accept':'application/vnd.github+json','Content-Type':'application/json','User-Agent':'harness-workflows',
                 'Authorization':'Bearer '+self.token,'X-GitHub-Api-Version':'2026-03-10'})
@@ -41,6 +44,7 @@ class API:
     def comments(self,number,**kwargs):return self.pages(f'/issues/{number}/comments')
     def get_comment(self,identity):return self.request('GET',f'/repos/{self.repo}/issues/comments/{identity}')
     def comment(self,number,body):return self.request('POST',f'/repos/{self.repo}/issues/{number}/comments',{'body':body})
+    def update_comment(self,identity,body):return self.request('PATCH',f'/repos/{self.repo}/issues/comments/{identity}',{'body':body})
     def create_issue(self,title,body):return self.request('POST',f'/repos/{self.repo}/issues',{'title':title,'body':body})
     def all_issues(self):return self.pages('/issues?state=all')
     def link_child(self,parent,identity):return self.request('POST',f'/repos/{self.repo}/issues/{parent}/sub_issues',{'sub_issue_id':identity})
