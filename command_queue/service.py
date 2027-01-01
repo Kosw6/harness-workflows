@@ -91,7 +91,7 @@ class Service:
             guard()
             if request['source_kind']!='INTERNAL':
                 managed=self.store.call('issue',repo,request['issue_number'])
-                if request['action']!='PARENT_START' and not managed:raise CommandError('COMMAND_ISSUE_NOT_MANAGED')
+                if request['action'] not in {'PARENT_START','HELP'} and not managed:raise CommandError('COMMAND_ISSUE_NOT_MANAGED')
                 if request['action']=='PARENT_START' and not managed:
                     from task_registration.service import list_jobs
                     if any(row.get('repository')==profile['repository'] and row.get('issue_number')==request['issue_number'] for row in list_jobs(self.root)):
@@ -99,7 +99,8 @@ class Service:
             verified=True
             if request['source_kind']=='INTERNAL':command=Command(request['action'],request['target'])
             else:command=parse(request['source']['body'],issue=request['source_kind']=='ISSUE')
-            if request['action']=='NOTICE':result=self.notice(request,api,guard)
+            if request['action']=='HELP':result={'status':'HELP_READY','details':{'topic':request['target']},'next':[]}
+            elif request['action']=='NOTICE':result=self.notice(request,api,guard)
             else:
                 operation=self.operations_factory(self.root,self.store,profile,api,guard)
                 result=operation.apply(request,command)
@@ -135,6 +136,9 @@ class Service:
             lines+=['처리를 보류했습니다. 자동으로 모델이나 외부 쓰기를 다시 실행하지 않습니다.','사유: `'+details.get('reason','COMMAND_REVIEW_REQUIRED')+'`','관리자에서 실행 이력과 현재 원문을 확인해 복구해주세요.']
             if details.get('validation'):lines+=['검증 위치와 조건: `'+json.dumps(details['validation'],ensure_ascii=False,sort_keys=True)+'`']
         elif result['status']=='ALREADY_MANAGED':lines+=['이미 접수된 이슈입니다. 기존 제안과 현재 단계를 확인해주세요. 새 모델 호출은 하지 않았습니다.']
+        elif action=='HELP':
+            from .help import render_help
+            lines=render_help(target,interval_seconds=self.policy['interval_seconds']).splitlines()
         elif action=='PARENT_START':lines+=['상위 작업으로 접수했습니다. 다음 요구사항 제안을 준비합니다.']
         elif action=='SPEC_PUBLISH':
             label=f'S{details.get("proposal_number",result.get("proposal_number")):02d}';lines+=[f'명세를 읽고 동의하면 `#하네스명세승인 {label}`을 새 댓글로 남겨주세요.',f'수정은 첫 줄에 `#하네스명세수정 {label}`, 다음 줄에 내용을 적어주세요.']

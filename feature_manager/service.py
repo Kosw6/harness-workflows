@@ -49,7 +49,8 @@ class Service:
             write(count_path,{'attempts':count+1,'status':'GENERATING'})
             parent_folder=Path(state['workspace']);before=self._source_snapshot(parent_folder)
             criteria=[item['id'] for item in source['specification']['acceptance_criteria']]
-            feedback=api.comments(state['issue_number']);feedback=[item['body'] for item in feedback if item.get('user',{}).get('id')==profile['approver']['id']][-20:]
+            from command_queue.help import is_help_comment
+            feedback=api.comments(state['issue_number']);feedback=[item['body'] for item in feedback if item.get('user',{}).get('id')==profile['approver']['id'] and not is_help_comment(item.get('body'))][-20:]
             if len(json.dumps(feedback,ensure_ascii=False).encode())>40000:raise FeatureError('FEATURE_FEEDBACK_TOO_LARGE')
             write(phase/'input.json',{'requirements':source,'feedback':feedback})
             prompt=decomposition_prompt(source['specification'],feedback)

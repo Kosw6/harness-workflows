@@ -159,7 +159,9 @@ class IntakeService:
             github,issue=self._context(state,profile);before=self._workspace_snapshot(state)
             if before['status']:raise SpecificationError('SPEC_WORKSPACE_NOT_CLEAN')
             feedback=[]
+            from command_queue.help import is_help_comment
             for comment in github.comments(state['issue_number'],max_pages=10):
+                if is_help_comment(comment.get('body')):continue
                 if comment.get('id') in state['generated_comments']:continue
                 if parse_command(comment.get('body')).action not in {'ignore','revise'}:continue
                 try:value=check_comment(comment,profile,state['issue_number'])

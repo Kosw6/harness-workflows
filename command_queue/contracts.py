@@ -8,6 +8,7 @@ class CommandError(RuntimeError):pass
 class Waiting(CommandError):pass
 
 HEADERS={
+ '#하네스도움말':('HELP',''),
  '#하네스상위':('PARENT_START',''),
  '#하네스명세제안':('SPEC_PROPOSE',''),
  '#하네스명세승인':('SPEC_ACCEPT','S'), '#하네스명세수정':('SPEC_REVISE','S'),
@@ -23,6 +24,7 @@ JSON_ACTIONS={'BEHAVIOR_RECORD','RETROSPECTIVE_RECORD','INTEGRATION_RECORD'}
 INTERNAL_ACTIONS={'SPEC_PUBLISH','FEATURE_PROPOSE','FEATURE_MATERIALIZE','CHILD_START',
  'TASK_REGISTER','ANALYSIS_GENERATE','ANALYSIS_PUBLISH','PR_PREPARE','PR_PUBLISH','MERGE_SYNC','NOTICE'}
 ACTIONS={v[0] for v in HEADERS.values()}|INTERNAL_ACTIONS
+HELP_TOPICS={'전체','상위','명세','분해','분석','구현','동작확인','회고','통합확인'}
 
 @dataclass(frozen=True)
 class Command:
@@ -35,6 +37,13 @@ def parse(body,*,issue=False):
     if not isinstance(body,str) or len(body.encode())>60000:return None
     first,_,rest=body.partition('\n');first=first.rstrip('\r').strip()
     if not first.startswith('#하네스'):return None
+    if first=='#하네스도움말' or first.startswith('#하네스도움말 '):
+        if issue:return None
+        parts=first.split(' ')
+        if len(parts)>2 or (len(parts)==2 and parts[1] not in HELP_TOPICS and parts[1] not in HEADERS):
+            raise CommandError('COMMAND_HELP_TOPIC_INVALID')
+        if rest.strip():raise CommandError('COMMAND_EXTRA_TEXT')
+        return Command('HELP',parts[1] if len(parts)==2 else '')
     for header,(action,prefix) in HEADERS.items():
         if not prefix:
             if first!=header:continue
