@@ -43,4 +43,16 @@ class CreatePreparation(unittest.TestCase):
         with patch('requirement_intake.service.prepare_workspace',return_value={'status':'READY','timeout_seconds':600}):self.service.create(self.data)
         self.assertEqual(before,old.read_bytes())
 
+class ExecutionBoundary(unittest.TestCase):
+    def test_override_reaches_provider_but_keeps_readonly(self):
+        from test_spec_generation import GenerationTests
+        case=GenerationTests();case.setUp()
+        try:
+            (case.root/'requirements-execution-policy.json').write_text(json.dumps({'version':1,'model_timeout_seconds':600}))
+            case.service.propose('intake-sample')
+            args=case.provider.execute.call_args.kwargs
+            self.assertEqual(600,args['timeout']);self.assertFalse(args['writable'])
+            self.assertEqual(180,case.profile['analysis_timeout_seconds']);self.assertEqual(600,case.read()['model_timeout_seconds'])
+        finally:case.doCleanups()
+
 if __name__=='__main__':unittest.main()

@@ -14,6 +14,7 @@ from .store import RequirementStore,locked,policy
 from .prompts import prompt
 from .scope import resolve_scope,task_scope
 from .workspace import prepare_workspace
+from .execution_policy import model_timeout
 
 INTAKE=re.compile(r'^intake-[a-z0-9-]{1,70}$')
 
@@ -191,13 +192,14 @@ class IntakeService:
             available=[name for name in before['files'] if any(name.startswith(prefix) for prefix in profile['allowed_source_roots'])]
             failure_stage='PREPARE_CALL'
             try:
+                timeout=model_timeout(self.root,profile['analysis_timeout_seconds'])
                 provider=self.provider_override or provider_factory(self.root,Path(state['workspace']),phase)
                 # 로컬 CLI 호출 시도와 서버의 제안 검증을 구분한다. 유료 API 수신을 뜻하는 표시는 아니다.
                 failure_stage='MODEL_CALL'
-                state.update(model_started=True,model_call_status='CALLING',model_started_at=datetime.now(timezone.utc).isoformat())
+                state.update(model_started=True,model_call_status='CALLING',model_started_at=datetime.now(timezone.utc).isoformat(),model_timeout_seconds=timeout)
                 write(folder/'state.json',state)
                 document=provider.execute(prompt(source,available,profile['verification_tests'],previous),schema(),
-                    phase=f'requirements-{state["attempts"]}',writable=False,timeout=profile['analysis_timeout_seconds'])
+                    phase=f'requirements-{state["attempts"]}',writable=False,timeout=timeout)
                 state.update(model_completed=True,model_call_status='RETURNED',model_completed_at=datetime.now(timezone.utc).isoformat())
                 write(folder/'state.json',state)
                 failure_stage='RESULT_VALIDATION'

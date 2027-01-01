@@ -118,3 +118,5 @@ SQL 015를 먼저 적용한 뒤 [적용과 검증](docs/feature-summary-updates.
 명세 worktree 준비는 일반 Git 조회와 구분한 기본 600초 제한을 사용합니다. `workspace-policy.json`으로 다음 준비의 제한을 조절합니다.
 실패 단계와 코드, 모델 미호출을 요청 기록에 남기며 기존 실패와 폴더를 자동으로 재사용하거나 삭제하지 않습니다.
 [원인 범위, 설정과 복구](docs/requirement-workspace-recovery.md), [설정 예시](workspace-policy.example.json)를 참고하세요.
+
+명세 모델의 대기 시간은 `requirements-execution-policy.json`에서 별도로 조절합니다. 설정이 없거나 null이면 기존 프로필을 따릅니다. 승인 프로필과 쓰기 권한은 바꾸지 않습니다.
