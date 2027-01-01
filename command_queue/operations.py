@@ -120,7 +120,13 @@ class Operations:
                     state=service.sync(self.profile['id'],issue)
                     if state['status']!='FEATURE_APPROVED':raise CommandError('COMMAND_FEATURE_APPROVAL_NOT_APPLIED')
                     next_steps=[step('FEATURE_MATERIALIZE',version=value['version'])];result=state
-            elif action=='FEATURE_PROPOSE':result=service.propose(current[0])
+            elif action=='FEATURE_PROPOSE':
+                expected=params.get('expected_specification')
+                if expected is not None:
+                    source=service._parent(current[0])[2]
+                    actual={'label':source['specification_label'],'spec_sha256':source['parent_specification']['spec_sha256']}
+                    if actual!=expected:raise CommandError('COMMAND_SPECIFICATION_CHANGED_BEFORE_RETRY')
+                result=service.propose(current[0])
             else:
                 self.guard();value=service.show(self.profile['id'],issue)['proposal']
                 if value['version']!=params['version']:raise CommandError('COMMAND_FEATURE_SUPERSEDED')

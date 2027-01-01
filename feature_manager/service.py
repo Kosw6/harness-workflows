@@ -1,12 +1,15 @@
 """확정된 상위 S를 분해하고, 개발자 승인 뒤 하위 이슈를 연결한다."""
 import json
 import re
+from datetime import datetime,timezone
 from pathlib import Path
 from .model import FeatureError,digest,label,schema,validate,aggregate,children_signature,text
 from .store import Store
 from .runtime import api_for,verify_project
 from .report import publish
 from .prompts import decomposition_prompt
+from .feedback import select_feedback,verify_feedback
+from .input_policy import load_input_policy,input_metrics,enforce_input_policy
 
 def proposal_body(record):
     source=record['source'];plan=record['plan'];lines=['# 상위 기능 작업 분해 제안, '+label(record['version']),'',plan['summary'],'',
@@ -46,24 +49,42 @@ class Service:
         with locked(directory):
             count_path=directory/'generation.json';count=json.loads(count_path.read_text())['attempts'] if count_path.exists() else 0
             phase=directory/f'proposal-{count+1}';phase.mkdir()
-            write(count_path,{'attempts':count+1,'status':'GENERATING'})
-            parent_folder=Path(state['workspace']);before=self._source_snapshot(parent_folder)
-            criteria=[item['id'] for item in source['specification']['acceptance_criteria']]
-            from command_queue.help import is_help_comment
-            feedback=api.comments(state['issue_number']);feedback=[item['body'] for item in feedback if item.get('user',{}).get('id')==profile['approver']['id'] and not is_help_comment(item.get('body'))][-20:]
-            if len(json.dumps(feedback,ensure_ascii=False).encode())>40000:raise FeatureError('FEATURE_FEEDBACK_TOO_LARGE')
-            write(phase/'input.json',{'requirements':source,'feedback':feedback})
-            prompt=decomposition_prompt(source['specification'],feedback)
+            if count_path.exists():write(phase/'previous-generation-index.json',json.loads(count_path.read_text()))
+            generation={'attempts':count+1,'status':'PREPARING','model_started':False,'model_completed':False,
+                        'failure_stage':None,'last_error':None,'started_at':datetime.now(timezone.utc).isoformat()}
+            def save():write(phase/'state.json',generation);write(count_path,generation)
+            save();stage='INPUT_PREPARATION'
             try:
-                value=(self.provider or provider_factory(self.root,parent_folder,phase)).execute(prompt,schema(criteria),phase='feature-plan-'+str(count+1),writable=False,timeout=profile['analysis_timeout_seconds'])
+                policy=load_input_policy(self.root);parent_folder=Path(state['workspace']);before=self._source_snapshot(parent_folder)
+                criteria=[item['id'] for item in source['specification']['acceptance_criteria']]
+                latest=self.store.call('get',profile['repository_id'],state['issue_number'],None)
+                same_spec=bool(latest and latest.get('source',{}).get('parent_specification')==source['parent_specification'])
+                version=latest['version'] if same_spec else None
+                selected=select_feedback(api.comments(state['issue_number']),profile,state['issue_number'],state.get('accepted_comment'),
+                    generated_ids=state.get('generated_comments',[]),feature_version=version)
+                verify_feedback(selected['evidence'],api)
+                previous={'version':version,'plan':latest['plan']} if version is not None and selected['feedback'] else None
+                output_schema=schema(criteria);prompt=decomposition_prompt(source['specification'],selected['feedback'],previous_plan=previous)
+                metrics=input_metrics(selected['feedback'],prompt,output_schema,policy)
+                write(phase/'input.json',{'requirements':source,'feedback_evidence':selected['evidence'],'selection':selected['selection'],'previous_feature_plan':previous})
+                write(phase/'input-metrics.json',metrics)
+                stage='INPUT_LIMIT_CHECK';enforce_input_policy(metrics)
+                provider=self.provider or provider_factory(self.root,parent_folder,phase)
+                stage='MODEL_CALL';generation.update(status='GENERATING',model_started=True);save()
+                value=provider.execute(prompt,output_schema,phase='feature-plan-'+str(count+1),writable=False,timeout=profile['analysis_timeout_seconds'])
+                generation.update(model_completed=True,status='VALIDATING');save();stage='RESULT_VALIDATION'
                 plan=validate(value,criteria)
+                stage='SOURCE_RECHECK';verify_feedback(selected['evidence'],api)
                 if before!=self._source_snapshot(parent_folder):raise FeatureError('FEATURE_READ_ONLY_SOURCE_CHANGED')
                 if self._parent(intake_id)[2]!=source:raise FeatureError('FEATURE_REQUIREMENTS_CHANGED')
+                stage='REGISTER'
                 hashed=digest({'source':source,'plan':plan});record=self.store.call('propose',profile['repository_id'],state['issue_number'],hashed,source,plan)
-                write(phase/'proposal.json',record);write(count_path,{'attempts':count+1,'status':'PROPOSED','version':record['version']})
-            except Exception:
-                write(count_path,{'attempts':count+1,'status':'NEEDS_REVIEW'});raise
-            return self._publish(profile,state['issue_number'],record,api,directory)
+                write(phase/'proposal.json',record);generation.update(status='PROPOSED',version=record['version']);save()
+                stage='PUBLISH';result=self._publish(profile,state['issue_number'],record,api,directory)
+                generation.update(status='PUBLISHED',finished_at=datetime.now(timezone.utc).isoformat());save();return result
+            except Exception as error:
+                code=str(error) if isinstance(error,FeatureError) else 'FEATURE_GENERATION_UNCONFIRMED_NO_AUTO_RETRY'
+                generation.update(status='NEEDS_REVIEW',last_error=code,failure_stage=stage,finished_at=datetime.now(timezone.utc).isoformat());save();raise
     def _source_snapshot(self,folder):
         from task_registration.service import git
         import hashlib

@@ -96,3 +96,11 @@ SQL 013은 기존 메타데이터·실행 권한 스키마가 있는 환경에 D
 모델을 호출하거나 업무 단계를 변경하지 않으며 도움말은 이후 명세·분해안 피드백에서도 제외합니다.
 [사용법](docs/github-command-help.md)을 참고하세요. SQL 014는 HELP 동작만 추가하고 기존 실행 권한을 유지합니다.
 기존 로컬 A 승인 스캐너에는 `integration/approval-help-ignore.patch`를 적용합니다.
+
+
+## F 입력 선택과 한도
+
+F에는 확정 S 한 건과 승인 이후의 필요한 개발자 의견만 전달한다. 과거 AI 제안과 자동 상태 댓글은 제외한다.
+`feature-input-policy.json`으로 개발자 의견과 초기 입력 한도를 조절하며 `null`이면 해당 검사를 해제한다.
+[설정과 이력 보존](docs/feature-input-policy.md), [설정 예시](feature-input-policy.example.json)를 참고한다.
+`local_tests/feature_input`은 기존 로컬 하네스와 `LOCAL_HARNESS_ROOT`를 설정한 환경에서 실행한다.

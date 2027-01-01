@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "max_feedback_bytes": 131072,
+  "max_input_bytes": 262144
+}
