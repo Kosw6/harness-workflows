@@ -209,7 +209,7 @@ class IntakeService:
                 failure_stage='MODEL_CALL'
                 state.update(model_started=True,model_call_status='CALLING',model_started_at=datetime.now(timezone.utc).isoformat(),model_timeout_seconds=timeout)
                 write(folder/'state.json',state)
-                document=provider.execute(prompt(source,available,profile['verification_tests'],previous),schema(),
+                document=provider.execute(prompt(source,available,profile['verification_tests'],previous),schema(work_products=True),
                     phase=f'requirements-{state["attempts"]}',writable=False,timeout=timeout)
                 state.update(model_completed=True,model_call_status='RETURNED',model_completed_at=datetime.now(timezone.utc).isoformat())
                 write(folder/'state.json',state)
@@ -335,12 +335,14 @@ class IntakeService:
     def registration(self,identity):
         from .binding import local_binding,validate_live
         state,profile,folder=self._load(identity);binding=local_binding(self.root,identity)
-        validate_live(self.root,binding,profile,state['issue_number'],self._github(profile),self.store)
-        draft=read_json(folder/'draft.json');candidates=draft['document']['registration_candidates']
+        draft=validate_live(self.root,binding,profile,state['issue_number'],self._github(profile),self.store)
+        candidates=draft['document']['registration_candidates']
         if draft['source'].get('specification_scope',{}).get('level')=='PARENT':
             raise SpecificationError('SPEC_PARENT_REQUIRES_FEATURE_DECOMPOSITION')
-        result={'profile_id':state['profile_id'],'issue_number':state['issue_number'],'allowed_files':candidates['files'],
-                'verification_tests':candidates['tests'],'request_id':uuid.uuid4().hex,'specification':binding}
+        from work_products.registration import prepare
+        scope=prepare(self.root,state,binding,draft)
+        result={'profile_id':state['profile_id'],'issue_number':state['issue_number'],
+                **scope,'request_id':uuid.uuid4().hex,'specification':binding}
         from task_registration.service import Registrar
         Registrar(self.root).preview(result)
         return result

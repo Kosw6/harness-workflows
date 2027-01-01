@@ -27,17 +27,19 @@ def label(number):
     return f'S{number:02d}'
 
 
-def schema():
+def schema(*,work_products=False):
     text={'type':'string'}
     def obj(fields):return {'type':'object','additionalProperties':False,'properties':fields,'required':list(fields)}
     def array(item):return {'type':'array','items':item}
+    registration={'files':array(text),'tests':array(text)}
+    if work_products:registration['kind']={'type':'string','enum':['IMPLEMENTATION','RESEARCH']}
     return obj({'summary':text,'stated_requirements':array(obj({'text':text,'quote':text})),
         'proposed_user_flow':array(text),'success_cases':array(obj({'id':text,'input':text,'expected':text})),
         'failure_cases':array(obj({'id':text,'condition':text,'expected':text})),
         'non_goals':array(text),'assumptions':array(text),
         'open_questions':array(obj({'id':text,'question':text,'blocking':{'type':'boolean'}})),
         'acceptance_criteria':array(obj({'id':text,'description':text,'verification_hint':text})),
-        'registration_candidates':obj({'files':array(text),'tests':array(text)})})
+        'registration_candidates':obj(registration)})
 
 
 def validate(document,sources):
@@ -57,7 +59,11 @@ def validate(document,sources):
             if type(value) is not bool:raise SpecificationError('SPEC_BOOLEAN_INVALID',path=path,expected='boolean',actual=type_name(value))
         elif not isinstance(value,str) or not value.strip() or len(value)>MAX_TEXT_CHARACTERS:
             raise SpecificationError('SPEC_TEXT_INVALID',path=path,expected='nonblank string',actual=type_name(value),limit=MAX_TEXT_CHARACTERS)
-    check(document,schema())
+    candidates=document.get('registration_candidates',{}) if isinstance(document,dict) else {}
+    modern=isinstance(candidates,dict) and 'kind' in candidates
+    if modern and candidates['kind'] not in {'IMPLEMENTATION','RESEARCH'}:
+        raise SpecificationError('SPEC_WORK_PRODUCT_KIND_INVALID')
+    check(document,schema(work_products=modern))
     for key in ['proposed_user_flow','success_cases','failure_cases','acceptance_criteria']:
         if not document[key]:raise SpecificationError('SPEC_REQUIRED_CASES_MISSING',path='$.'+key,expected='nonempty array',actual=0)
     for key,prefix in [('success_cases','SC'),('failure_cases','FC'),('open_questions','Q'),('acceptance_criteria','AC')]:
@@ -95,6 +101,9 @@ def render(document,source):
         'Issue: '+source['issue_url'],'기준 커밋: `'+source['base_commit']+'`',
         '입력 자료 해시: `'+digest(source)+'`','',
         '인용 일치는 의미가 정확하다는 보장이 아닙니다. 원문 요약과 제안의 타당성은 개발자가 검토합니다.']
+    if 'kind' in document['registration_candidates']:
+        lines += ['', '산출물 종류: '+document['registration_candidates']['kind'],
+            'RESEARCH의 파일 목록은 읽기 전용 참고 후보이며 수정 허용 목록이 아닙니다. 조사 결과 문서만 별도 A 승인 후 작성합니다.']
     context=source.get('context_bundle')
     if context:
         lines+=['','## 연결한 상위 결정과 참고 저장소','']

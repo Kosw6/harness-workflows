@@ -126,3 +126,11 @@ SQL 015를 먼저 적용한 뒤 [적용과 검증](docs/feature-summary-updates.
 
 확정한 상위 S와 F의 담당 작업을 하위 명세에 전달하고, 서비스별 등록부로 필요한 저장소의 고정 커밋 자료를 읽습니다.
 [설정과 읽기 전용 CLI, 출처 및 한계](docs/context-registry.md), [프로젝트 설정 예시](context-projects.example.json)를 참고하세요. 실제 로컬 체크아웃과 서비스 구성은 공통 저장소에 넣지 않습니다.
+
+
+## 조사 산출물과 구현 산출물
+
+S → A → 승인 → 실행 → 검증 → PR의 기존 단계는 유지하고 조사와 구현의 산출물 계약만 구분합니다.
+조사는 모델을 읽기 전용으로 실행하고 서버가 보고서 한 개를 작성하며 출처와 완료 조건을 대조합니다.
+[원인, 승인 경계와 테스트](docs/work-products.md)를 참고하세요. 기존 로컬 등록기와 엔진에는 `integration/work-products.patch`를 검토해 적용하고 `work_products`와 갱신한 `requirement_intake`를 함께 설치합니다.
+기존 Q93 작업 폴더의 고정 엔진은 갱신하지 않습니다. 로컬 대역 검증은 `LOCAL_HARNESS_ROOT`를 지정한 뒤 `python -m unittest discover -s local_tests/work_products -q`로 실행합니다.

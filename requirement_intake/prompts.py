@@ -49,7 +49,10 @@ def prompt(source,files,tests,previous=None):
 모르는 제품 정책은 가정 또는 open_questions로 드러낸다. 진행에 꼭 필요한 답이 없으면 blocking=true다.
 명세의 승인, 구현 승인, 해시와 분석안 번호는 반환하지 않는다. 서버가 관리한다.
 SC01, FC01, Q01, AC01 형식의 고유 번호를 사용한다. 테스트 힌트는 어떤 동작을 검증할지 설명한다.
-registration_candidates는 참고할 기존 파일과 허용된 기존 테스트의 후보일 뿐 수정 허가가 아니다.
+registration_candidates.kind는 조사·설계 문서가 산출물이면 RESEARCH, 코드나 테스트 구현이면 IMPLEMENTATION이다.
+registration_candidates.files는 참고할 기존 파일 후보일 뿐 수정 허가가 아니다. RESEARCH에서는 읽기 전용으로만 사용한다.
+IMPLEMENTATION은 허용된 기존 테스트를 반드시 선택한다. RESEARCH는 tests를 빈 목록으로 두며 관련 없는 테스트를 넣지 않는다.
+조사 결과 문서는 서버가 별도 A 승인 대상으로 지정하고 출처·완료 조건·문서 무결성을 검증한다.
 응답 목록 항목 개수에는 상한이 없다. 요구사항이나 참고 파일을 일정 개수에 맞춰 자르지 않는다.
 같은 요구를 반복하지 말고 사용자 흐름과 완료 조건을 이해하는 데 필요한 항목을 작성한다.
 summary를 포함해 한국어로 작성한다. 별도 모델과 역할을 추가하지 않는다.

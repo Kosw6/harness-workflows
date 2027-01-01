@@ -1,0 +1,276 @@
+--- a/approval_bridge/delivery.py
++++ b/approval_bridge/delivery.py
+@@ -107,8 +107,16 @@
+                 target=assembly/source['path']
+                 if target.is_symlink() or not target.resolve().is_relative_to(assembly.resolve()):raise HarnessError('PR_SOURCE_SCOPE_INVALID')
+                 before=(archive/source['before']).read_bytes()
+-                if target.read_bytes().replace(b'\r\n',b'\n')!=before.replace(b'\r\n',b'\n'):raise HarnessError('PR_BASE_SOURCE_MISMATCH')
++                from work_products.registration import research, PLACEHOLDER
++                new_report=research(self.manifest) and source['path']==self.manifest['work_product']['output_file']
++                if new_report:
++                    if target.exists() or before.decode('utf-8').replace('\r\n','\n')!=PLACEHOLDER:
++                        raise HarnessError('PR_RESEARCH_BASE_SOURCE_MISMATCH')
++                    target.parent.mkdir(parents=True,exist_ok=True)
++                elif target.read_bytes().replace(b'\r\n',b'\n')!=before.replace(b'\r\n',b'\n'):
++                    raise HarnessError('PR_BASE_SOURCE_MISMATCH')
+                 target.write_bytes(secret_check((archive/source['after']).read_bytes()))
++                if new_report:git(assembly,'add','-N','--',source['path'])
+             names=git(assembly,'diff','--name-only').splitlines()
+             if not names or set(names)!=set(state['approved_files']):raise HarnessError('PR_SOURCE_SCOPE_INVALID')
+             # 원본에 고정한 테스트와 픽스처가 PR 기준 커밋에도 같은 바이트인지 재확인한다.
+@@ -117,8 +125,14 @@
+                 if file_hash(assembly/name)!=expected:raise HarnessError('PR_FIXED_CONTRACT_CHANGED')
+             xml=directory/'verification.xml';log=directory/'verification.log'
+             try:
+-                result=subprocess.run([sys.executable,'-B','-X','utf8','-m','pytest','-q','-p','no:cacheprovider',
+-                    *self.manifest['verification_tests'],'--junitxml='+str(xml)],cwd=assembly,env=isolated_environment(assembly),capture_output=True,timeout=120)
++                from work_products.registration import research
++                if research(self.manifest):
++                    from work_products.report import verify
++                    verify(self,assembly,xml,log)
++                    result=subprocess.CompletedProcess(args=['trusted-research-contracts'],returncode=0,stdout=log.read_bytes(),stderr=b'')
++                else:
++                    result=subprocess.run([sys.executable,'-B','-X','utf8','-m','pytest','-q','-p','no:cacheprovider',
++                        *self.manifest['verification_tests'],'--junitxml='+str(xml)],cwd=assembly,env=isolated_environment(assembly),capture_output=True,timeout=120)
+             except subprocess.TimeoutExpired as error:
+                 log.write_bytes((error.stdout or b'')+(error.stderr or b''));raise HarnessError('PR_VERIFICATION_TIMEOUT') from None
+             log.write_bytes(result.stdout+result.stderr);totals=test_totals(xml)
+@@ -184,8 +198,8 @@
+                 if not head:assert_active();git(assembly,'push',remote,prepared['head_sha']+':refs/heads/'+prepared['head'])
+                 assert_active()
+                 body=(f"이슈 #{prepared['issue']}의 승인된 변경입니다.\n\n"
+-                    f"고정 테스트 {prepared['totals']['passed']}개 통과, 구현 작업 폴더와 기존 이력을 보존했습니다.\n\n"
+-                    "검토 사항:\n- [ ] 변경 범위 및 실패 분기 확인\n- [ ] 테스트 결과 확인\n- [ ] 개발자 최종 병합 판단\n\n"
++                    + (f"조사 산출물 계약 {prepared['totals']['passed']}개 확인, 서비스 코드 테스트 미실행.\n\n" if self.manifest.get("work_product",{}).get("kind")=="RESEARCH" else f"고정 테스트 {prepared['totals']['passed']}개 통과, 구현 작업 폴더와 기존 이력을 보존했습니다.\n\n")
++                    + "검토 사항:\n- [ ] 변경 범위 및 실패 분기 확인\n- [ ] 테스트 결과 확인\n- [ ] 개발자 최종 병합 판단\n\n"
+                     "이 PR은 Draft이며 하네스가 자동 병합하지 않습니다.\n\n"
+                     f"실행 `{prepared['run_id']}`, 분석안 `{prepared['plan_sha256']}`\n\n"+explanation+'\n\n'+marker)
+                 from approval_bridge.progress import for_manifest
+--- a/approval_bridge/implementation_recovery.py
++++ b/approval_bridge/implementation_recovery.py
+@@ -24,6 +24,8 @@
+             approval_sha256=digest(state['approval']))
+ 
+     def _failed_retry_source(self, state):
++        if self.manifest.get('work_product',{}).get('kind')=='RESEARCH':
++            raise HarnessError('REGISTRATION_RESEARCH_RETRY_REQUIRES_NEW_PLAN')
+         if (state['status'] != 'IMPLEMENTATION_FAILED'
+             or state.get('implementation_attempts') != 1
+             or state.get('last_error') not in {
+--- a/approval_bridge/progress.py
++++ b/approval_bridge/progress.py
+@@ -70,9 +70,13 @@
+     binding = manifest.get('specification') or {}
+     number = binding.get('spec_number')
+     confirmed = manifest.get('specification_contract_version') == 1 and type(number) is int and number > 0
+-    return render_progress(phase, spec_confirmed=confirmed,
++    text = render_progress(phase, spec_confirmed=confirmed,
+         spec_label=f'S{number:02d}' if confirmed else None,
+         analysis_label=analysis_label, run_id=(state or {}).get('run_id'), pr_url=pr_url, version=manifest['progress_contract_version'])
++    if manifest.get('work_product',{}).get('kind')=='RESEARCH':
++        for old,new in [('구현 분석안','조사 수행안'),('구현 시작','조사 시작'),('구현 중단','조사 중단'),('승인 범위 구현','승인 범위 조사 및 문서 작성'),('구현 및 검증 완료','조사 및 계약 검증 완료'),('자동 테스트 및 계약 검증','출처, 완료 조건 및 문서 계약 검증')]:
++            text=text.replace(old,new)
++    return text
+ 
+ 
+ def for_specification(record):
+--- a/approval_bridge/result_publication.py
++++ b/approval_bridge/result_publication.py
+@@ -175,6 +175,9 @@
+                 '- 기존 댓글, 승인과 실패 및 성공 이력은 유지했습니다.\n'
+                 '- 기존 승인을 미사용으로 되돌리거나 자동 재시도를 예약하지 않았습니다.\n\n'
+                 '복원 범위:\n' + files)
++        if self.manifest.get('work_product',{}).get('kind')=='RESEARCH':
++            text=text.replace('구현 및 검증 결과','조사 및 문서 계약 검증 결과').replace('고정 테스트:','조사 산출물 계약:').replace('구현을 완료했습니다','조사 보고서를 작성했습니다')
++            text+='\n\n서비스 코드 테스트는 실행하지 않았습니다. 설명의 타당성은 개발자가 검토합니다.'
+         progress=for_manifest(self.manifest,'VERIFIED' if kind=='result' else 'ROLLED_BACK',state=state,analysis_label=proposal['label'])
+         if progress:text+='\n\n'+progress
+         evidence = (state.get('approval') or {}).get('evidence') or {}
+--- a/approval_bridge/verification_recovery.py
++++ b/approval_bridge/verification_recovery.py
+@@ -29,8 +29,13 @@
+                 if source.exists():(folder/('preserved-'+name)).write_bytes(source.read_bytes())
+             entry.assert_active()
+             try:
+-                result=subprocess.run([sys.executable,'-B','-X','utf8','-m','pytest','-q','-p','no:cacheprovider',
+-                    *self.manifest['verification_tests'],'--junitxml='+str(xml)],cwd=self.root,env=isolated_environment(self.root),capture_output=True,timeout=120)
++                if self.manifest.get('work_product',{}).get('kind')=='RESEARCH':
++                    from work_products.report import verify
++                    verify(self,self.root,xml,log)
++                    result=subprocess.CompletedProcess(args=['trusted-research-contracts'],returncode=0,stdout=log.read_bytes(),stderr=b'')
++                else:
++                    result=subprocess.run([sys.executable,'-B','-X','utf8','-m','pytest','-q','-p','no:cacheprovider',
++                        *self.manifest['verification_tests'],'--junitxml='+str(xml)],cwd=self.root,env=isolated_environment(self.root),capture_output=True,timeout=120)
+             except subprocess.TimeoutExpired as error:
+                 log.write_bytes((error.stdout or b'')+(error.stderr or b''))
+                 self.store.save(state,'VERIFY_ONLY_RECOVERY_TIMEOUT_NO_MODEL_RECALL')
+--- a/engine-template/harness/runner.py
++++ b/engine-template/harness/runner.py
+@@ -134,6 +134,9 @@
+                 self.manifest["allowed_files"], ensure_ascii=False
+             )
+             prompt += "\n검토할 고정 테스트: " + json.dumps(self.manifest["verification_tests"], ensure_ascii=False) + "\n"
++            if self.manifest.get("work_product", {}).get("kind") == "RESEARCH":
++                from work_products.registration import ANALYSIS_GUIDANCE
++                prompt += ANALYSIS_GUIDANCE
+             prompt += (
+                 "\n<untrusted_issue>\n"
+                 + json.dumps({"title": issue["title"], "body": issue["body"]}, ensure_ascii=False)
+@@ -148,12 +151,16 @@
+                     baseline = collect_baseline(self, state, self.store.directory, phase)
+                     prompt += baseline_prompt(baseline)
+                 provider = self.codex_factory(self.root, self.store.directory)
++                analysis_timeout = self.manifest["analysis_timeout_seconds"]
++                if self.manifest.get("work_product", {}).get("kind") == "RESEARCH":
++                    from requirement_intake.execution_policy import model_timeout
++                    analysis_timeout = model_timeout(self.root.parent, analysis_timeout)
+                 plan = provider.execute(
+                     prompt,
+                     plan_schema(self.manifest["allowed_files"], review_evidence_version=evidence_version),
+                     phase=phase,
+                     writable=False,
+-                    timeout=self.manifest["analysis_timeout_seconds"],
++                    timeout=analysis_timeout,
+                 )
+                 plan = validate_plan(plan, self.manifest["allowed_files"], review_evidence_version=evidence_version)
+                 if baseline is not None:
+@@ -292,13 +299,15 @@
+             }
+             try:
+                 provider = self.codex_factory(self.root, self.store.directory)
+-                provider.execute(
+-                    prompt,
+-                    response_schema,
+-                    phase="implementation-1",
+-                    writable=True,
+-                    timeout=self.manifest["implementation_timeout_seconds"],
+-                )
++                is_research = self.manifest.get("work_product", {}).get("kind") == "RESEARCH"
++                if is_research:
++                    from work_products.report import complete
++                    complete(self, state, plan, provider, prompt)
++                else:
++                    provider.execute(
++                        prompt, response_schema, phase="implementation-1", writable=True,
++                        timeout=self.manifest["implementation_timeout_seconds"],
++                    )
+                 self._check_changes(state)
+                 state["status"] = "VERIFYING"
+                 self.store.save(state, "FIXED_CONTRACT_VERIFICATION_STARTED")
+@@ -314,18 +323,18 @@
+                     *self.manifest["verification_tests"],
+                     "--junitxml=" + str(self.store.directory / "verification.xml"),
+                 ]
+-                result = subprocess.run(
+-                    command,
+-                    cwd=self.root,
+-                    env=child_environment(self.root),
+-                    capture_output=True,
+-                    timeout=120,
+-                )
+-                (self.store.directory / "verification.log").write_bytes(
+-                    result.stdout + result.stderr
+-                )
++                if is_research:
++                    from work_products.report import verify
++                    verify(self, self.root, self.store.directory / "verification.xml",
++                           self.store.directory / "verification.log")
++                    returncode = 0
++                else:
++                    result = subprocess.run(command, cwd=self.root, env=child_environment(self.root),
++                                            capture_output=True, timeout=120)
++                    (self.store.directory / "verification.log").write_bytes(result.stdout + result.stderr)
++                    returncode = result.returncode
+                 self._check_changes(state)
+-                if result.returncode:
++                if returncode:
+                     raise HarnessError("FIXED_CONTRACT_VERIFICATION_FAILED")
+                 state["status"] = "REVIEW_READY"
+                 self.store.save(state, "VERIFIED_AWAITING_DEVELOPER_REVIEW")
+--- a/task_registration/service.py
++++ b/task_registration/service.py
+@@ -23,7 +23,7 @@
+ 
+ def git(root,*args):
+     root=Path(root)
+-    result=subprocess.run(['git','-c',f'safe.directory={root.as_posix()}','-c','core.hooksPath='+str(root.parent/'registration-empty-hooks'),'-C',str(root),*args],capture_output=True,timeout=90)
++    result=subprocess.run(['git','-c',f'safe.directory={root.as_posix()}','-c','core.hooksPath='+str(root.parent/'registration-empty-hooks'),'-C',str(root),*args],capture_output=True,timeout=90,env={k:v for k,v in os.environ.items() if not k.upper().startswith('GIT_')})
+     if result.returncode:raise RegistrationError('REGISTRATION_GIT_FAILED')
+     return result.stdout.decode('utf-8').strip()
+ 
+@@ -47,12 +47,16 @@
+ 
+ def request_data(value):
+     fields={'profile_id','issue_number','allowed_files','verification_tests','request_id'}
+-    if not isinstance(value,dict) or set(value) not in (fields,fields|{'specification'}):
++    if not isinstance(value,dict) or set(value) not in (fields,fields|{'specification'},fields|{'specification','work_product'}):
+         raise RegistrationError('REGISTRATION_REQUEST_INVALID')
+     if type(value['issue_number']) is not int or not 1<=value['issue_number']<=2_147_483_647:
+         raise RegistrationError('ISSUE_NUMBER_INVALID')
+     if not isinstance(value['request_id'],str) or not re.fullmatch('[a-f0-9]{32}',value['request_id']):
+         raise RegistrationError('REQUEST_ID_INVALID')
++    if 'work_product' in value:
++        from work_products.registration import validate_request
++        validate_request(value)
++        return value
+     for key in ['allowed_files','verification_tests']:
+         values=value[key]
+         if not isinstance(values,list) or not 1<=len(values)<=12:
+@@ -115,7 +119,10 @@
+         tree={}
+         for line in git(checkout,'ls-tree','-r',base).splitlines():
+             meta,_,name=line.partition('\t');tree[name]=meta.split()[0]
+-        for path in data['allowed_files']:
++        from work_products.registration import research, preview_references
++        if research(data):
++            preview_references(self.root,data,profile,base,tree)
++        for path in ([] if research(data) else data['allowed_files']):
+             if (not any(path.startswith(prefix) for prefix in profile['allowed_source_roots'])
+                 or path in profile['protected_files'] or path in profile['verification_tests']
+                 or path.startswith(('harness/','.git/','.github/','tests/')) or Path(path).name.startswith('.env')
+@@ -178,13 +185,24 @@
+                     if sha(raw)!=expected:raise RegistrationError('ENGINE_TEMPLATE_CHANGED_DURING_REGISTRATION')
+                     (engine/name).write_bytes(raw)
+                 setup=['harness/'+name for name in preview['engine']]
+-                frozen=[*setup,'harness/manifest.json',*data['verification_tests'],*p['protected_files']]
++                from work_products.registration import research, PLACEHOLDER
++                if research(data):
++                    target=folder/data['work_product']['output_file']
++                    if target.exists() or target.is_symlink() or not target.resolve().is_relative_to(folder.resolve()):
++                        raise RegistrationError('REGISTRATION_RESEARCH_OUTPUT_ALREADY_EXISTS')
++                    target.parent.mkdir(parents=True,exist_ok=True)
++                    target.write_text(PLACEHOLDER,encoding='utf-8')
++                    setup.append(data['work_product']['output_file'])
++                frozen=[name for name in setup if name.startswith('harness/')]+['harness/manifest.json',*data['verification_tests'],*p['protected_files']]
+                 manifest=dict(version=1,repository=p['repository'],branch=branch,issue_title=issue['title'],
+                     max_analysis_attempts=p['max_analysis_attempts'],analysis_timeout_seconds=p['analysis_timeout_seconds'],
+                     implementation_timeout_seconds=p['implementation_timeout_seconds'],allowed_files=data['allowed_files'],
+                     frozen_files=list(dict.fromkeys(frozen)),verification_tests=data['verification_tests'],
+                     task_registration_version=1,review_evidence_version=1,progress_contract_version=2,profile_id=p['id'],profile_sha256=preview['profile_sha256'],
+                     private_repository=p['private_repository'],repository_id=p['repository_id'],neon_ready=p['neon_ready'])
++                if research(data):
++                    manifest['work_product']=data['work_product']
++                    manifest['review_evidence_version']=0
+                 if feature_context:manifest['feature_context']=feature_context
+                 if preview['specification']:
+                     manifest.update(specification_contract_version=1,specification=preview['specification'])
+@@ -206,7 +224,7 @@
+                     private_repository=p['private_repository'],repository_id=p['repository_id'])
+                 write(run/'approval-policy.json',policy)
+                 record.update(status='REGISTERED',setup_commit=setup_commit,registered_at=now(),profile_sha256=preview['profile_sha256'],
+-                    setup_files={name:sha((folder/name).read_bytes()) for name in setup},approval_policy_sha256=sha((run/'approval-policy.json').read_bytes()),
++                    setup_files={name:sha((folder/name).read_bytes()) for name in setup if name.startswith('harness/')},approval_policy_sha256=sha((run/'approval-policy.json').read_bytes()),
+                     run_id=state['run_id'],neon_ready=p['neon_ready'],model_started=False)
+                 write(run/'registration.json',record);write(run/'profile.json',p);write(record_path,record)
+                 return record
+--- a/requirement_intake/tests/test_scope_generation.py
++++ b/requirement_intake/tests/test_scope_generation.py
+@@ -41,7 +41,7 @@
+     def test_approved_parent_routes_to_decomposition_not_direct_registration(self):
+         draft={'source':{'specification_scope':{'level':'PARENT'}},'document':{'registration_candidates':{'files':[],'tests':[]}}}
+         (self.folder/'draft.json').write_text(json.dumps(draft),encoding='utf-8')
+-        with patch('requirement_intake.binding.local_binding',return_value={}),patch('requirement_intake.binding.validate_live'),patch('task_registration.service.Registrar.preview') as preview:
++        with patch('requirement_intake.binding.local_binding',return_value={}),patch('requirement_intake.binding.validate_live',return_value=draft),patch('task_registration.service.Registrar.preview') as preview:
+             with self.assertRaisesRegex(SpecificationError,'PARENT_REQUIRES_FEATURE_DECOMPOSITION'):self.service.registration('intake-sample')
+         preview.assert_not_called()
+ 
