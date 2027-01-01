@@ -13,6 +13,7 @@ from .contracts import SpecificationError,digest,label,parse_command,validate,re
 from .store import RequirementStore,locked,policy
 from .prompts import prompt
 from .scope import resolve_scope,task_scope
+from .workspace import prepare_workspace
 
 INTAKE=re.compile(r'^intake-[a-z0-9-]{1,70}$')
 
@@ -127,15 +128,25 @@ class IntakeService:
             checkout=Path(profile['local_checkout']);base=git(checkout,'rev-parse','--verify',profile['base_ref']+'^{commit}')
             identity=f'intake-{profile["id"]}-i{data["issue_number"]}-{uuid.uuid4().hex[:10]}'
             workspace=self.root/'requirement-worktrees'/identity;workspace.parent.mkdir(exist_ok=True)
-            record={'request':data,'intake_id':identity,'status':'PREPARING'};write(request_path,record)
-            git(checkout,'worktree','add','--detach',str(workspace),base)
-            state={'version':1,'progress_contract_version':2,'intake_id':identity,'profile_id':profile['id'],'repository':profile['repository'],
-                'repository_id':profile['repository_id'],'issue_number':data['issue_number'],'issue_url':issue['html_url'],
-                'issue_sha256':digest(issue),'issue':issue,'profile_sha256':profile_hash(profile),'base_commit':base,
-                'workspace':str(workspace),'status':'SPEC_READY','attempts':0,'proposal_number':None,'accepted_comment':None,
-                'generated_comments':[],'model_started':False,'model_completed':False,'model_call_status':'NOT_STARTED',
-                'model_started_at':None,'model_completed_at':None,'implementation_started':False}
-            write(self.directory/identity/'state.json',state);write(request_path,record|{'status':'CREATED'})
+            record={'request':data,'intake_id':identity,'status':'PREPARING','started_at':datetime.now(timezone.utc).isoformat(),
+                    'workspace':str(workspace),'base_commit':base,'model_started':False};write(request_path,record)
+            stage='WORKTREE_PREPARATION'
+            try:
+                preparation=prepare_workspace(self.root,checkout,workspace,base)
+                stage='STATE_COMMIT'
+                state={'version':1,'progress_contract_version':2,'intake_id':identity,'profile_id':profile['id'],'repository':profile['repository'],
+                    'repository_id':profile['repository_id'],'issue_number':data['issue_number'],'issue_url':issue['html_url'],
+                    'issue_sha256':digest(issue),'issue':issue,'profile_sha256':profile_hash(profile),'base_commit':base,
+                    'workspace':str(workspace),'status':'SPEC_READY','attempts':0,'proposal_number':None,'accepted_comment':None,
+                    'generated_comments':[],'model_started':False,'model_completed':False,'model_call_status':'NOT_STARTED',
+                    'model_started_at':None,'model_completed_at':None,'implementation_started':False}
+                write(self.directory/identity/'state.json',state)
+                write(request_path,record|{'status':'CREATED','workspace_preparation':preparation,'finished_at':datetime.now(timezone.utc).isoformat()})
+            except Exception as error:
+                code=str(error) if isinstance(error,SpecificationError) else 'SPEC_WORKSPACE_PREPARATION_UNCONFIRMED'
+                write(request_path,record|{'status':'NEEDS_REVIEW','failure_stage':stage,'last_error':code,
+                    'finished_at':datetime.now(timezone.utc).isoformat(),'automatic_retry':False})
+                raise SpecificationError(code) from None
             return self.show(identity)
 
     def _workspace_snapshot(self,state):
