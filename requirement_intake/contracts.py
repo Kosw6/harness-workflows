@@ -95,6 +95,14 @@ def render(document,source):
         'Issue: '+source['issue_url'],'기준 커밋: `'+source['base_commit']+'`',
         '입력 자료 해시: `'+digest(source)+'`','',
         '인용 일치는 의미가 정확하다는 보장이 아닙니다. 원문 요약과 제안의 타당성은 개발자가 검토합니다.']
+    context=source.get('context_bundle')
+    if context:
+        lines+=['','## 연결한 상위 결정과 참고 저장소','']
+        parent=context.get('approved_parent')
+        if parent:lines += [f"- 상위 #{parent['parent_issue']}, {parent['specification_label']}, F{parent['feature_version']:02d}, {parent['assigned_task']['key']}"]
+        for repository in context['repositories']:
+            lines += ['- '+repository['repository']+': '+(repository['revision'] if repository['availability']=='AVAILABLE' else '참고 자료 접근 불가, '+repository['reason'])]
+        lines += ['- 문맥 스냅샷: `'+context['snapshot_sha256']+'`','참고 자료는 고정된 저장소 정의이며 운영 적용이나 코드 수정 승인을 뜻하지 않습니다.']
     return '\n'.join(lines)
 
 

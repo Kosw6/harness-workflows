@@ -21,6 +21,20 @@ TASK_GUIDANCE='''현재 작성 대상은 하위 또는 단일 작업의 S 명세
 registration_candidates에는 이 작업에 필요한 참고 파일과 허용된 기존 검증 후보만 제안한다. 테스트 준비나 허용 목록 변경이 필요하면 사전 준비 사항으로 명시하며 권한을 임의로 확대하지 않는다.
 '''
 
+CONTEXT_GUIDANCE='''source.context_bundle이 있으면 서버가 검증한 상위 결정과 프로젝트 저장소 지도다.
+approved_parent의 확정 명세와 assigned_task, assigned_criteria를 함께 읽고 이미 확정한 조건을 누락했다는 이유로 다시 질문하지 않는다.
+상위에서 확정한 내용은 stated_requirements에서 원문을 정확히 인용할 수 있다. 저장소 문서와 코드의 사실은 사용자 요구나 새 승인으로 바꾸지 않는다.
+관련 자료가 필요하면 repositories의 description, owns, use_when, reference_paths, related로 참고 대상을 고른다.
+reference_command 인자 배열 뒤에 list, files --repository ID, search --repository ID --query 검색문자열,
+read --repository ID --path 상대경로 --start 시작행 --end 마지막행을 붙여 공통 읽기 전용 조회를 실행할 수 있다.
+셸 프로필이 필요하지 않은 파일 조회에서는 login=false 또는 NoProfile을 사용하고, read는 필요한 행 구간만 요청한다.
+조회는 고정 커밋을 사용하며 현재 작업폴더의 미커밋 내용이나 운영 DB 적용 상태를 증명하지 않는다.
+조회 결과의 repository, revision, path, sha256을 근거와 함께 사용하고 잘린 검색 결과나 자료 미보유를 숨기지 않는다.
+이 작업이 조사하는 사항은 조사 과제와 완료 조건으로 작성한다. 아직 조사하지 않았다는 사실만으로 제품 정책 질문을 만들지 않는다.
+기준 자료 부재·접근 불가·자료 상충은 각각 선행 자료와 확인 과제로 구분한다. 실제 요구나 권한을 결정할 수 없을 때만 blocking=true로 질문한다.
+등록된 참고 저장소 접근은 수정 권한이 아니다. 다른 저장소 코드를 수정하거나 서버·DB·외부 API를 실행하지 않는다.
+'''
+
 def prompt(source,files,tests,previous=None):
     scope=source.get('specification_scope',{'level':'TASK'});level=scope.get('level')
     if level not in {'PARENT','CHILD','TASK'}:
@@ -39,6 +53,6 @@ registration_candidates는 참고할 기존 파일과 허용된 기존 테스트
 응답 목록 항목 개수에는 상한이 없다. 요구사항이나 참고 파일을 일정 개수에 맞춰 자르지 않는다.
 같은 요구를 반복하지 말고 사용자 흐름과 완료 조건을 이해하는 데 필요한 항목을 작성한다.
 summary를 포함해 한국어로 작성한다. 별도 모델과 역할을 추가하지 않는다.
-'''+guidance+'\n<untrusted_intake>\n'+json.dumps({'source':source,'existing_source_files':[] if level=='PARENT' else files[:300],
+'''+guidance+(CONTEXT_GUIDANCE if source.get('context_bundle') is not None else '')+'\n<untrusted_intake>\n'+json.dumps({'source':source,'existing_source_files':[] if level=='PARENT' else files[:300],
     'allowed_existing_tests':[] if level=='PARENT' else tests,'previous_proposal':previous,
     'response_constraints':{'array_item_limit':None,'max_text_characters':MAX_TEXT_CHARACTERS,'max_document_utf8_bytes':MAX_DOCUMENT_BYTES}},ensure_ascii=False)+'\n</untrusted_intake>'

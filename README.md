@@ -120,3 +120,9 @@ SQL 015를 먼저 적용한 뒤 [적용과 검증](docs/feature-summary-updates.
 [원인 범위, 설정과 복구](docs/requirement-workspace-recovery.md), [설정 예시](workspace-policy.example.json)를 참고하세요.
 
 명세 모델의 대기 시간은 `requirements-execution-policy.json`에서 별도로 조절합니다. 설정이 없거나 null이면 기존 프로필을 따릅니다. 승인 프로필과 쓰기 권한은 바꾸지 않습니다.
+
+
+## 승인 문맥과 관련 저장소
+
+확정한 상위 S와 F의 담당 작업을 하위 명세에 전달하고, 서비스별 등록부로 필요한 저장소의 고정 커밋 자료를 읽습니다.
+[설정과 읽기 전용 CLI, 출처 및 한계](docs/context-registry.md), [프로젝트 설정 예시](context-projects.example.json)를 참고하세요. 실제 로컬 체크아웃과 서비스 구성은 공통 저장소에 넣지 않습니다.

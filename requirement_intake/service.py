@@ -15,6 +15,8 @@ from .prompts import prompt
 from .scope import resolve_scope,task_scope
 from .workspace import prepare_workspace
 from .execution_policy import model_timeout
+from harness_context.contracts import ContextError,requirement_texts
+from harness_context.resolver import ContextResolver,collect_reference_results
 
 INTAKE=re.compile(r'^intake-[a-z0-9-]{1,70}$')
 
@@ -88,11 +90,13 @@ def check_repository(github,profile,number):
 
 
 class IntakeService:
-    def __init__(self,root,*,github=None,store=None,provider=None,scope_reader=None):
+    def __init__(self,root,*,github=None,store=None,provider=None,scope_reader=None,context_resolver=None):
         self.root=Path(root).resolve();self.directory=self.root/'.harness-runs/requirements'
         self.github_override=github;self.store=store or RequirementStore(root);self.provider_override=provider;self.local_only_test=store is not None
         # 기존 대역 테스트는 DB 없이 유지하고, 실서비스는 실행 등록부의 역할을 사용한다.
         self.scope_reader=scope_reader or (lambda state,profile:task_scope() if self.local_only_test else resolve_scope(self.root,state,profile))
+        # 대역 테스트는 기존 자료만 사용한다. 실서비스와 명시적으로 주입한 테스트는 공통 문맥을 구성한다.
+        self.context_resolver=context_resolver if context_resolver is not None else (None if self.local_only_test else ContextResolver(self.root))
 
     def _load(self,identity):
         if not isinstance(identity,str) or not INTAKE.fullmatch(identity):raise SpecificationError('SPEC_INTAKE_ID_INVALID')
@@ -192,6 +196,13 @@ class IntakeService:
             available=[name for name in before['files'] if any(name.startswith(prefix) for prefix in profile['allowed_source_roots'])]
             failure_stage='PREPARE_CALL'
             try:
+                context=None
+                if self.context_resolver is not None:
+                    failure_stage='CONTEXT_PREPARATION'
+                    context=self.context_resolver.build(state,profile,specification_scope)
+                    if context is not None:
+                        source['context_bundle']=context;write(phase/'context-input.json',context)
+                failure_stage='PREPARE_CALL'
                 timeout=model_timeout(self.root,profile['analysis_timeout_seconds'])
                 provider=self.provider_override or provider_factory(self.root,Path(state['workspace']),phase)
                 # 로컬 CLI 호출 시도와 서버의 제안 검증을 구분한다. 유료 API 수신을 뜻하는 표시는 아니다.
@@ -203,8 +214,13 @@ class IntakeService:
                 state.update(model_completed=True,model_call_status='RETURNED',model_completed_at=datetime.now(timezone.utc).isoformat())
                 write(folder/'state.json',state)
                 failure_stage='RESULT_VALIDATION'
-                document=validate(document,[issue['title'],issue.get('body') or '',*[item['body'] for item in feedback]])
+                document=validate(document,[issue['title'],issue.get('body') or '',*[item['body'] for item in feedback],*requirement_texts(context)])
                 failure_stage='SOURCE_RECHECK'
+                if context is not None:
+                    self.context_resolver.verify(context,state,profile,specification_scope)
+                    # 공통 CLI로 반환한 결과를 원본과 대조한다. CLI 외 직접 파일 조회를 전부 추적한다고 주장하지 않는다.
+                    reads=collect_reference_results(self.root,context,folder/f'requirements-{state["attempts"]}-events.jsonl')
+                    write(phase/'reference-results.json',{'verified_results':reads,'coverage':'COMMON_REFERENCE_CLI_ONLY'})
                 if self._workspace_snapshot(state)!=before:raise SpecificationError('SPEC_READ_ONLY_SOURCE_CHANGED')
                 self._context(state,profile)
                 if self.scope_reader(state,profile)!=specification_scope:raise SpecificationError('SPEC_SCOPE_CHANGED')
@@ -215,7 +231,7 @@ class IntakeService:
                 write(phase/'candidate.json',draft);write(folder/'draft.json',draft)
                 state.update(status='SPEC_DRAFT',proposal_number=None,accepted_comment=None,failure_stage=None);write(folder/'state.json',state)
             except Exception as error:
-                code=str(error) if isinstance(error,SpecificationError) else 'SPEC_MODEL_RESULT_UNCONFIRMED'
+                code=('SPEC_'+str(error)) if isinstance(error,ContextError) else str(error) if isinstance(error,SpecificationError) else 'SPEC_MODEL_RESULT_UNCONFIRMED'
                 context=error.context if isinstance(error,SpecificationError) else {}
                 if failure_stage=='MODEL_CALL':state['model_call_status']='FAILED'
                 state.update(status='SPEC_NEEDS_REVIEW',last_error=code,last_error_detail={'code':code,**context},failure_stage=failure_stage)
@@ -230,6 +246,9 @@ class IntakeService:
             if state['status'] not in {'SPEC_DRAFT','SPEC_PROPOSED','SPEC_NEEDS_CLARIFICATION','SPEC_PUBLICATION_UNCONFIRMED'}:
                 raise SpecificationError('SPEC_PUBLICATION_STATE_INVALID')
             github,_=self._context(state,profile);draft=read_json(folder/'draft.json')
+            if draft['source'].get('context_bundle') is not None:
+                try:self.context_resolver.verify(draft['source']['context_bundle'],state,profile,draft['source']['specification_scope'])
+                except ContextError as error:raise SpecificationError('SPEC_'+str(error)) from None
             for item in draft['source']['feedback']:
                 if comment_view(github.get_comment(item['id']))!=item:raise SpecificationError('SPEC_FEEDBACK_CHANGED')
             if draft['spec_sha256']!=digest({key:draft[key] for key in ['document','markdown','source']}):raise SpecificationError('SPEC_DRAFT_CHANGED')

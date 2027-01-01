@@ -79,9 +79,21 @@ def context_for_harness(harness):
         binding=harness.manifest['specification'];profile=read_json(harness.store.directory/'profile.json')
         record=validate_live(harness.root.parent,binding,profile,harness.status()['issue']['number'],harness.github,
                              getattr(harness,'specification_store',None))
-        return {'label':label(binding['spec_number']),'spec_sha256':binding['spec_sha256'],
+        result={'label':label(binding['spec_number']),'spec_sha256':binding['spec_sha256'],
                 'summary':record['document']['summary'],'document':record['document'],
                 'approval_url':f"https://github.com/{profile['repository']}/issues/{harness.status()['issue']['number']}#issuecomment-{binding['acceptance_comment_id']}"}
+        reference=record['source'].get('context_bundle')
+        if reference is not None:
+            from harness_context.resolver import ContextResolver
+            from harness_context.contracts import ContextError
+            try:
+                from .service import IntakeService
+                state,_,_=IntakeService(harness.root.parent)._load(binding['intake_id'])
+                ContextResolver(harness.root.parent).verify(reference,state,profile,record['source']['specification_scope'])
+            except ContextError as error:raise SpecificationError('SPEC_'+str(error)) from None
+            result['reference_context']=reference
+            result['reference_guidance']=REFERENCE_GUIDANCE
+        return result
     except SpecificationError as error:
         from harness.state import HarnessError
         raise HarnessError(str(error)) from None
@@ -94,4 +106,12 @@ def add_context(plan,context):
 
 
 def prompt_context(context):
-    return '\n<accepted_specification>\n'+json.dumps(context,ensure_ascii=False)+'\n</accepted_specification>\n확정 명세의 성공 및 실패 동작과 완료 조건에 맞춰 구현 계획을 작성한다.\n'
+    return '\n<accepted_specification>\n'+json.dumps(context,ensure_ascii=False)+'\n</accepted_specification>\n확정 명세의 성공 및 실패 동작과 완료 조건에 맞춰 구현 계획을 작성한다.\n'+(REFERENCE_GUIDANCE if context.get('reference_context') is not None else '')
+
+
+REFERENCE_GUIDANCE='''서버가 연결한 reference_context의 프로젝트 지도와 고정 커밋을 필요한 경우 참고한다.
+reference_command 인자 배열 뒤에 list, files --repository ID, search --repository ID --query 문자열,
+read --repository ID --path 상대경로 --start 시작행 --end 마지막행을 붙여 등록된 자료를 로컬 읽기 전용으로 조회할 수 있다.
+이는 등록된 공통 조회 CLI를 통한 자료 읽기만 허용한다. 원본 프로젝트로 이동하거나 다른 저장소를 수정·실행하거나 외부 API와 DB를 조회하지 않는다.
+참고 저장소 접근은 affected_files와 개발자 승인 범위를 확대하지 않는다. 근거에는 repository, revision, path와 sha256을 남긴다.
+'''
