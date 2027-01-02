@@ -168,7 +168,8 @@ class ResearchGitCycle(unittest.TestCase):
                     self.assertion = None
                     assert '실행한 고정 테스트에서' not in prompt
                     return copy.deepcopy(outer.plan)
-                return report()
+                from test_review_view import view
+                return {**report(),'format_version':2,'review':view()}
         self.h=Harness(self.worktree,github=self.github,codex_factory=lambda *_:Provider())
         self.h._progress_implementation_ready=lambda *_:None
         self.patches=[patch('requirement_intake.binding.context_for_harness',return_value=self.context),

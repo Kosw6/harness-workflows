@@ -13,7 +13,7 @@ from .operations import Operations
 def identity(*values):return str(uuid.uuid5(uuid.NAMESPACE_URL,'revest-harness-command:'+':'.join(map(str,values))))
 def safe_error(error):
     value=str(error)
-    return value if re.fullmatch('(?:COMMAND|SPEC|FEATURE|QUEUE|PR|APPROVAL|REVISION|ANALYSIS|IMPLEMENTATION|POST_MERGE|RESULT|REGISTRATION|SOURCE|TASK|GITHUB)_[A-Z0-9_]{1,100}',value) else 'COMMAND_OUTCOME_UNCONFIRMED_NO_AUTO_RETRY'
+    return value if re.fullmatch('(?:COMMAND|SPEC|FEATURE|QUEUE|PR|APPROVAL|REVISION|ANALYSIS|IMPLEMENTATION|POST_MERGE|RESULT|REGISTRATION|SOURCE|TASK|GITHUB|REPORT)_[A-Z0-9_]{1,100}',value) else 'COMMAND_OUTCOME_UNCONFIRMED_NO_AUTO_RETRY'
 
 class Service:
     def __init__(self,root,*,store=None,api_factory=None,operations_factory=None,policy=None):
@@ -147,6 +147,8 @@ class Service:
         elif action=='ANALYSIS_PUBLISH':lines+=['위 구현 분석안의 A 번호로 승인 또는 수정 댓글을 남겨주세요. 승인은 구현 시작과 별도입니다.']
         elif action=='ANALYSIS_ACCEPT':lines+=[f'구현을 시작하려면 `#하네스구현시작 {target}`을 새 댓글로 남겨주세요. 승인 범위 구현, 고정 테스트와 Draft PR 게시를 진행합니다.']
         elif action=='PR_PUBLISH':lines+=['Draft PR의 변경과 검증 결과를 검토한 뒤 GitHub에서 직접 머지해주세요.']
+        elif action=='REPORT_REGENERATE':
+            lines+=['보고서 검토 양식 '+details.get('revision_label','')+'을 검증하고 기존 Draft PR에 후속 커밋을 반영했습니다.',details.get('pr_url',''),'원 조사·승인·검증 이력은 보존했고 기존 구현 승인을 재사용하지 않았습니다.']
         elif action=='BEHAVIOR_GUIDE':
             binding=self.store.call('issue',request['repository_id'],number);folder=self.root/'.harness-runs'/binding['worktree']/'post-merge'
             guide=json.loads((folder/'guide.json').read_text());payload={'environment':'직접 확인한 환경','tested_revision':guide['source']['merge_sha'],

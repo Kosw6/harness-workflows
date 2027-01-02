@@ -100,6 +100,9 @@ def record(harness,phase,pr=None):
             if binding['run_id']!=state['run_id'] or binding['plan_sha256']!=state['plan_sha256'] or current['head']['sha']!=binding['head_sha']:
                 raise FeatureError('FEATURE_PR_CHANGED')
             proof.update(pr_number=binding['number'],head_sha=binding['head_sha'])
+            if binding.get('report_revision'):
+                from work_products.revision import verify_current
+                proof['report_review_view']=verify_current(harness)
             if level>=6 and current.get('merged') is not True:raise FeatureError('FEATURE_MERGE_REQUIRED')
         if level>=7:
             if not current.get('merge_commit_sha'):

@@ -16,9 +16,12 @@ class API:
         if path!='/repos/'+self.repo and not path.startswith('/repos/'+self.repo+'/'):raise FeatureError('FEATURE_API_SCOPE_REJECTED')
         suffix=path[len('/repos/'+self.repo):]
         if method=='POST' and not re.fullmatch(r'/issues|/issues/[1-9][0-9]*/(?:comments|sub_issues|dependencies/blocked_by)',suffix):raise FeatureError('FEATURE_API_WRITE_NOT_ALLOWED')
-        if method=='PATCH' and (not re.fullmatch(r'/issues/comments/[1-9][0-9]*',suffix)
-            or not isinstance(payload,dict) or set(payload)!={'body'} or not isinstance(payload['body'],str)):
-            raise FeatureError('FEATURE_API_WRITE_NOT_ALLOWED')
+        if method=='PATCH':
+            comment=(re.fullmatch(r'/issues/comments/[1-9][0-9]*',suffix) and isinstance(payload,dict)
+                and set(payload)=={'body'} and isinstance(payload['body'],str))
+            report_pr=(re.fullmatch(r'/pulls/[1-9][0-9]*',suffix) and isinstance(payload,dict)
+                and set(payload)=={'title','body'} and all(isinstance(v,str) for v in payload.values()))
+            if not comment and not report_pr:raise FeatureError('FEATURE_API_WRITE_NOT_ALLOWED')
         if method not in {'GET','POST','PATCH'}:raise FeatureError('FEATURE_API_METHOD_NOT_ALLOWED')
         request=Request('https://api.github.com'+path,method=method,data=json.dumps(payload,ensure_ascii=False).encode() if payload is not None else None,
             headers={'Accept':'application/vnd.github+json','Content-Type':'application/json','User-Agent':'harness-workflows',

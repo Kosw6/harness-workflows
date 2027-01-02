@@ -174,6 +174,16 @@ class Operations:
                 if action=='RETROSPECTIVE_RECORD':
                     pointer=json.loads((folder/'latest-behavior.json').read_text());payload['behavior_sha256']=pointer['sha256']
                 result=self.task_action(binding,'record-behavior' if action=='BEHAVIOR_RECORD' else 'record-retrospective',['--payload-json',json.dumps(payload,ensure_ascii=False)])
+        elif action=='REPORT_REGENERATE':
+            binding=self.binding(issue)
+            if binding['role']!='CHILD' or self.analysis_label(binding)!=request['target']:
+                raise CommandError('REPORT_REVISION_CURRENT_CHILD_ANALYSIS_REQUIRED')
+            from work_products.revision import Service as ReportRevision
+            result=ReportRevision(self.root,self.profile,self.api,self.guard).run(request,binding,command)
+            binding.update(pr_head_sha=result['head_sha'],report_revision=result['revision_label'],merge_observed=False)
+            self.bind(issue,binding)
+            result.pop('status',None)
+            next_steps=[]
         elif action=='INTEGRATION_RECORD':
             binding=self.binding(issue)
             if binding['role']!='PARENT':raise CommandError('COMMAND_PARENT_REQUIRED')

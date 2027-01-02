@@ -4,7 +4,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 
-def schema(criteria):
+def schema(criteria, *, format_version=1):
     text = {'type': 'string'}
     def obj(fields):
         return {'type': 'object', 'additionalProperties': False, 'properties': fields, 'required': list(fields)}
@@ -12,16 +12,26 @@ def schema(criteria):
         return {'type': 'array', 'items': item}
     ids = array({'type': 'string', 'enum': criteria})
     ref = obj({'repository_id': text, 'path': text, 'start': {'type': 'integer'}, 'end': {'type': 'integer'}})
-    return obj({'summary': text,
+    value = obj({'summary': text,
         'findings': array(obj({'criteria': ids, 'statement': text, 'references': array(ref)})),
         'unknowns': array(obj({'criteria': ids, 'question': text, 'impact': text, 'next_action': text}))})
+    if format_version == 2:
+        from .review_view import schema as review_schema
+        value['properties'].update(format_version={'type':'integer','const':2}, review=review_schema(100,100))
+        value['required'] += ['format_version','review']
+    elif format_version != 1:
+        raise ValueError('REPORT_FORMAT_UNSUPPORTED')
+    return value
 
 
 def check_document(document, criteria):
     from harness.state import HarnessError
     def error():
         raise HarnessError('REGISTRATION_RESEARCH_REPORT_INVALID')
-    if not isinstance(document, dict) or set(document) != {'summary', 'findings', 'unknowns'}:
+    fields={'summary','findings','unknowns'}
+    if isinstance(document,dict) and document.get('format_version') == 2:
+        fields |= {'format_version','review'}
+    if not isinstance(document, dict) or set(document) != fields:
         error()
     if len(json.dumps(document, ensure_ascii=False).encode()) > 120_000:
         error()
@@ -59,6 +69,9 @@ def check_document(document, criteria):
                 text(ref['repository_id']); text(ref['path'])
     if not document['findings'] or covered != set(criteria):
         raise HarnessError('REGISTRATION_RESEARCH_CRITERIA_NOT_COVERED')
+    if document.get('format_version') == 2:
+        from .review_view import check
+        check(document['review'],document)
     return document
 
 
@@ -87,6 +100,9 @@ def sources_for(harness, context, document):
 
 
 def render(document, context, sources):
+    if document.get('format_version') == 2:
+        from .review_view import render as render_review
+        return render_review(document,context,sources)
     lines = ['# 조사 결과', '', document['summary'], '',
         '확정 명세: '+context['label'], '명세 SHA-256: `'+context['spec_sha256']+'`', '',
         '## 확인한 저장소 근거', '']
@@ -120,23 +136,26 @@ def complete(harness, state, plan, provider, prompt, *, phase='implementation-1'
     if not criteria:
         raise HarnessError('REGISTRATION_RESEARCH_CRITERIA_REQUIRED')
     before = harness.snapshotter(harness.root, harness.manifest)
-    document = provider.execute(prompt+ANALYSIS_GUIDANCE+
+    from .review_view import GUIDANCE
+    document = provider.execute(prompt+ANALYSIS_GUIDANCE+GUIDANCE+
         '\n조사 결과를 지정 JSON으로 반환한다. 파일을 수정하지 않는다. '
         '확인한 내용은 findings에 등록 저장소의 실제 경로와 행 범위를 붙인다. '
         'references의 start와 end는 참고 CLI가 실제 반환한 start_line과 end_line 범위 안에서 지정한다. '
         '긴 구간은 나누어 조회하고 여러 references로 기록한다. 잘린 요청 구간 전체를 확인했다고 쓰지 않는다. '
         '확인하지 못한 내용은 영향과 다음 확인을 unknowns에 남긴다. '
         '모든 완료 조건을 findings 또는 unknowns에 대응시키며 실제 코드 테스트 통과를 주장하지 않는다.',
-        schema(criteria), phase=phase, writable=False,
+        schema(criteria,format_version=2), phase=phase, writable=False,
         timeout=harness.manifest['implementation_timeout_seconds'])
     if harness.snapshotter(harness.root, harness.manifest) != before:
         raise HarnessError('READ_ONLY_ANALYSIS_CHANGED_SOURCE')
+    if document.get('format_version') != 2:
+        raise HarnessError('REPORT_FORMAT_V2_REQUIRED')
     check_document(document, criteria)
     sources = sources_for(harness, context, document)
     raw = render(document, context, sources)
     from approval_bridge.delivery import secret_check
     secret_check(raw.encode('utf-8'))
-    record = {'version': 1, 'run_id': state['run_id'], 'plan_sha256': state['plan_sha256'],
+    record = {'version': 2, 'run_id': state['run_id'], 'plan_sha256': state['plan_sha256'],
               'spec_sha256': context['spec_sha256'], 'document': document, 'sources': sources,
               'report_sha256': digest(raw)}
     write_json(harness.store.directory/'research-report.json', record)
