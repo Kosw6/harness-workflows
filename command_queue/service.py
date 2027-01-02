@@ -13,7 +13,7 @@ from .operations import Operations
 def identity(*values):return str(uuid.uuid5(uuid.NAMESPACE_URL,'revest-harness-command:'+':'.join(map(str,values))))
 def safe_error(error):
     value=str(error)
-    return value if re.fullmatch('(?:COMMAND|SPEC|FEATURE|QUEUE|PR|APPROVAL|REVISION|ANALYSIS|IMPLEMENTATION|POST_MERGE|RESULT|REGISTRATION|SOURCE|TASK|GITHUB|REPORT)_[A-Z0-9_]{1,100}',value) else 'COMMAND_OUTCOME_UNCONFIRMED_NO_AUTO_RETRY'
+    return value if re.fullmatch('(?:COMMAND|SPEC|FEATURE|QUEUE|PR|APPROVAL|REVISION|ANALYSIS|IMPLEMENTATION|POST_MERGE|RESULT|REGISTRATION|SOURCE|TASK|GITHUB|REPORT|CODEX)_[A-Z0-9_]{1,100}',value) else 'COMMAND_OUTCOME_UNCONFIRMED_NO_AUTO_RETRY'
 
 class Service:
     def __init__(self,root,*,store=None,api_factory=None,operations_factory=None,policy=None):

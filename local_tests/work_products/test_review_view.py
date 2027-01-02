@@ -92,7 +92,8 @@ class RevisionCycle(unittest.TestCase):
           'created_at':'2027-01-02T01:00:00Z','updated_at':'2027-01-02T01:00:00Z',
           'html_url':'https://github.com/example/repo/issues/9#issuecomment-101',
           'issue_url':'https://api.github.com/repos/example/repo/issues/9','user':{'id':7,'login':'example','type':'User'}}
-        self.api=Mock();self.api.get_comment.side_effect=lambda _:copy.deepcopy(self.comment)
+        self.api=Mock();self.comments={101:copy.deepcopy(self.comment)}
+        self.api.get_comment.side_effect=lambda n:copy.deepcopy(self.comment if n==self.comment['id'] else self.comments[n])
         def pull(_):return {'number':16,'html_url':'https://github.com/example/repo/pull/16','draft':True,'state':'open','merged':False,'body':'old PR',
           'head':{'sha':self.head,'ref':'review','repo':{'full_name':'example/repo'}},'base':{'sha':base,'ref':'main','repo':{'full_name':'example/repo'}}}
         self.api.pull.side_effect=pull
@@ -101,7 +102,7 @@ class RevisionCycle(unittest.TestCase):
           _registered=lambda _:{'label':'A01'},manifest={'allowed_files':[self.output],'work_product':{'kind':'RESEARCH','output_file':self.output},
             'implementation_timeout_seconds':600},snapshotter=lambda *_:{'source':'unchanged'},github=self.api,
           approval_policy=SimpleNamespace(repository='example/repo',approver_id=7,approver_login='example'))
-        self.h.root.mkdir();self.provider=Mock();self.provider.execute.return_value=view();self.store=Mock()
+        self.h.root.mkdir();self.provider=Mock();self.provider.execute.return_value={'summary':'표현 변경','review':view()};self.store=Mock()
         def runner(path,*args):
             if args[0]=='ls-remote':return self.head+'\trefs/heads/review'
             if args[0]=='push':self.head=git(assembly,'rev-parse','HEAD');return ''
@@ -165,7 +166,7 @@ class RevisionCycle(unittest.TestCase):
         with self.assertRaisesRegex(HarnessError,'PREVIOUS_OUTCOME_UNCONFIRMED'):self.run_revision()
         self.store.call.assert_not_called()
     def test_model_cannot_add_an_unmapped_view(self):
-        self.provider.execute.return_value['decisions']=[]
+        self.provider.execute.return_value['review']['decisions']=[]
         with self.assertRaisesRegex(HarnessError,'SOURCE_COVERAGE'):self.run_revision()
         self.store.call.assert_not_called()
     def test_source_mutation_in_readonly_phase_is_rejected(self):
@@ -179,5 +180,30 @@ class RevisionCycle(unittest.TestCase):
         states=list((self.h.store.directory/'report-revisions').glob('*/state.json'))
         self.assertEqual('NEEDS_REVIEW',json.loads(states[0].read_text())['status'])
         self.assertFalse(states[0].with_name('publication.json').exists())
+    def prepare_cached_output(self):
+        self.provider.execute.side_effect=RuntimeError('CODEX_OUTPUT_INVALID')
+        with self.assertRaises(RuntimeError):self.run_revision()
+        old=self.h.store.directory/'report-revisions'/('1'*32)
+        write_json(old/'review-view-output.json',view())
+        write_json(old/'review-view-invocation.json',{'auth':'CHATGPT','sandbox':'read-only','separatePaidApi':False})
+        self.old_failed=(old/'state.json').read_bytes()
+        self.comment=copy.deepcopy(self.comment);self.comment.update(id=102,body='#하네스보고서재생성 A01\n기존출력 재사용 R01\n동일한 양식으로 반영',
+            html_url='https://github.com/example/repo/issues/9#issuecomment-102')
+        self.request.update(command_id='2'*32,source_id='102',source={'body':self.comment['body']})
+        self.command=parse(self.comment['body']);return old
+    def test_explicit_recovery_reuses_valid_output_without_new_model_call(self):
+        old=self.prepare_cached_output();self.provider.execute.reset_mock()
+        result=self.run_revision();self.assertEqual('R02',result['revision_label']);self.provider.execute.assert_not_called()
+        self.assertEqual(self.old_failed,(old/'state.json').read_bytes());self.assertTrue((old/'reconciled.json').exists())
+        self.assertEqual('R02',verify_current(self.h)['label'])
+    def test_recovery_requires_readonly_subscription_receipt(self):
+        old=self.prepare_cached_output();write_json(old/'review-view-invocation.json',{'auth':'API','sandbox':'workspace-write','separatePaidApi':True})
+        with self.assertRaisesRegex(HarnessError,'READ_ONLY_REQUIRED'):self.run_revision()
+    def test_recovery_refuses_any_already_prepared_write(self):
+        old=self.prepare_cached_output();write_json(old/'verified.json',{'would_write':True})
+        with self.assertRaisesRegex(HarnessError,'BEFORE_WRITE_REQUIRED'):self.run_revision()
+    def test_prompt_schema_respects_shared_execution_summary_contract(self):
+        self.run_revision();shape=self.provider.execute.call_args.args[1]
+        self.assertEqual({'summary','review'},set(shape['required']))
 
 if __name__=='__main__':unittest.main()

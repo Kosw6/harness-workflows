@@ -30,3 +30,7 @@ Neon의 기존 전달 바인딩은 전용 CAS 함수로만 새 head/proof에 연
 공통 CI: `PYTHONPATH=.:shared python -m unittest discover -s tests -q`
 
 로컬 엔진 계약: `LOCAL_HARNESS_ROOT`에 기존 하네스 루트를 지정하고 `local_tests/work_products`를 unittest discover로 실행한다. 모델과 GitHub/DB는 대역으로 바꾸며 실제 임시 Git 저장소에서 문서 커밋 범위를 확인한다. SQL 017은 관리자 연결로 설치하며 수집 계정에는 실행 권한을 주지 않는다.
+
+## 검증된 출력의 명시적 복구
+
+PR에 쓰기 전 형식 연결 오류로 보류됐지만 출력이 정상인 경우, 새 재생성 댓글의 본문 첫 줄을 `기존출력 재사용 R01`로 작성할 수 있다. 원 요청, 원 승인, 원본 파일, 읽기 전용 구독 실행 기록과 출력 전체를 다시 검증한다. 새 R 번호로 처리하며 원 실패 상태는 보존하고 별도 정산 기록만 추가한다. 새 모델 호출은 하지 않는다. 이미 PR 쓰기 증거가 있는 경우 이 복구는 거절한다. 공통 실행기의 summary 계약은 응답 바깥에 두고 검토 DTO는 review로 감싼다.
