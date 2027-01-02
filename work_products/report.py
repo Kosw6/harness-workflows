@@ -31,6 +31,9 @@ def check_document(document, criteria):
     fields={'summary','findings','unknowns'}
     if isinstance(document,dict) and document.get('format_version') == 2:
         fields |= {'format_version','review'}
+        if 'text_render_version' in document:
+            if type(document['text_render_version']) is not int or document['text_render_version']!=2:error()
+            fields.add('text_render_version')
     if not isinstance(document, dict) or set(document) != fields:
         error()
     if len(json.dumps(document, ensure_ascii=False).encode()) > 120_000:
@@ -150,6 +153,8 @@ def complete(harness, state, plan, provider, prompt, *, phase='implementation-1'
         raise HarnessError('READ_ONLY_ANALYSIS_CHANGED_SOURCE')
     if document.get('format_version') != 2:
         raise HarnessError('REPORT_FORMAT_V2_REQUIRED')
+    # 새 산출물에만 서버가 표시 버전을 붙인다. 모델 응답 스키마는 그대로다.
+    document={**document,'text_render_version':2}
     check_document(document, criteria)
     sources = sources_for(harness, context, document)
     raw = render(document, context, sources)

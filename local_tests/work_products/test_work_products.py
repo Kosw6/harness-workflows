@@ -210,6 +210,7 @@ class ResearchGitCycle(unittest.TestCase):
             return original_run(command,*args,**kwargs)
         with patch('subprocess.run',side_effect=guarded):state=self.execute_approved()
         self.assertEqual('REVIEW_READY',state['status']);self.assertTrue(state['approval']['consumed'])
+        self.assertEqual(2,json.loads((self.h.store.directory/'research-report.json').read_text())['document']['text_render_version'])
         self.assertTrue(all(not item['writable'] for item in self.calls))
         self.assertIn('AC02',(self.worktree/output_path(91)).read_text(encoding='utf-8'))
         self.assertEqual('VALUE = 1\n',(self.worktree/'src/app.py').read_text(encoding='utf-8'))

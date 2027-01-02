@@ -208,7 +208,7 @@ class Service:
                 self.guard()
                 if h.snapshotter(h.root,h.manifest)!=before:raise HarnessError('REPORT_REVISION_READ_ONLY_CHANGED_SOURCE')
                 review_view.check(view,original['document'])
-                document={**_legacy(original['document']),'format_version':2,'review':view}
+                document={**_legacy(original['document']),'format_version':2,'review':view,'text_render_version':2}
                 context=plan['specification_context'];criteria=[v['id'] for v in context['document']['acceptance_criteria']]
                 check_document(document,criteria)
                 if sources_for(h,context,original['document'])!=original['sources']:

@@ -83,6 +83,10 @@ key_points에는 핵심 결론을 짧게 쓰고, facts는 현재 코드·저장 
 scenarios에는 설계한 사례를 질문, 기준 시각, 이전 문맥, 가짜 입력 표, 해석 조건,
 기대 결과, 다음 문맥과 검토 질문으로 분리한다. 실제 실행한 것처럼 쓰지 않는다.
 숫자와 날짜, 시리즈, 단위, 경계 및 실패 조건을 원문과 다르게 바꾸지 않는다.
+설명과 표의 범위는 '①부터 ③까지', '2027-01-05부터 2027-01-06까지'처럼 쓴다.
+범위 연결에 물결표(~)나 취소선 문법(~~)을 사용하지 않는다.
+JSON 문자열은 순수 텍스트로 반환한다. Markdown 이스케이프와 HTML 엔티티는 서버가 처리한다.
+원본 식별자·URL·코드에 물결표가 실제로 포함되면 그 값은 바꾸지 않는다.
 decisions에는 아직 결정하지 않은 정책과 선택에 따른 영향을 쓴다. 모델이 정책을 채택하지 않는다.
 limitations에는 접근하지 못한 근거 또는 모델 관측 시점의 한계를 구분한다.
 모델이 직접 파일을 생성하거나 검증했다고 말하지 않는다. 현재 하네스 상태는 서버가 별도 표시한다.
@@ -94,47 +98,58 @@ finding_ids와 unknown_ids는 제공된 원문 배열의 0부터 시작하는 �
 '''
 
 
-def inline(value):
-    return html.escape(str(value),quote=False).replace('|','&#124;').replace('\r','').replace('\n','<br>')
+def inline(value, *, literal_ranges=False):
+    text=html.escape(str(value),quote=False).replace('|','&#124;').replace('\r','').replace('\n','<br>')
+    if literal_ranges:
+        # 원 데이터는 보존하고 출력 문자만 보호한다. 문자 참조는 취소선 문법으로 재해석되지 않는다.
+        text=text.replace('\\','&#92;').replace('`','&#96;').replace('~','&#126;')
+    return text
 
 
-def table(columns, rows):
-    return ['| '+' | '.join(inline(v) for v in columns)+' |',
+def table(columns, rows, *, literal_ranges=False):
+    return ['| '+' | '.join(inline(v,literal_ranges=literal_ranges) for v in columns)+' |',
             '| '+' | '.join('---' for _ in columns)+' |',
-            *['| '+' | '.join(inline(v) for v in row)+' |' for row in rows]]
+            *['| '+' | '.join(inline(v,literal_ranges=literal_ranges) for v in row)+' |' for row in rows]]
 
 
-def bullets(values):return ['- '+inline(value) for value in values]
+def bullets(values, *, literal_ranges=False):
+    return ['- '+inline(value,literal_ranges=literal_ranges) for value in values]
 def finding_links(ids):return ', '.join(f'[F{i+1:02d}](#finding-f{i+1:02d})' for i in ids)
 def unknown_links(ids):return ', '.join(f'[U{i+1:02d}](#unknown-u{i+1:02d})' for i in ids)
 
 
 def render(document,context,sources):
+    # 표시 규칙도 검증 자료의 일부다. 필드가 없는 과거 v2는 기존 출력 그대로 유지한다.
+    literal=document.get('text_render_version',1)==2
+    def clean(value):return inline(value,literal_ranges=literal)
+    def make_table(columns,rows):return table(columns,rows,literal_ranges=literal)
+    def make_bullets(values):return bullets(values,literal_ranges=literal)
+
     view=check(document['review'],document)
-    lines=['# '+inline(view['title']),'','## 목적과 현재 상태','',inline(view['purpose']),'',
+    lines=['# '+clean(view['title']),'','## 목적과 현재 상태','',clean(view['purpose']),'',
         '문서 종류: **조사·검증 설계 보고서**. A 수행안을 실행해 만든 산출물이며 기능 실행 결과가 아닙니다.',
         '모델은 읽기 전용 조사 결과를 반환했고, 하네스가 문서 생성과 출처·계약 검증을 담당합니다.',
         '정책 결정, 설명의 타당성, PR 머지와 실제 동작 확인은 개발자 검토 대상입니다.','',
-        '### 핵심 판단','',*bullets(view['key_points']),'','## 현재 확인한 사실','']
+        '### 핵심 판단','',*make_bullets(view['key_points']),'','## 현재 확인한 사실','']
     for item in view['facts']:
-        lines+=['### '+inline(item['title']),'',*bullets(item['points']),'','근거: '+finding_links(item['finding_ids']),'']
+        lines+=['### '+clean(item['title']),'',*make_bullets(item['points']),'','근거: '+finding_links(item['finding_ids']),'']
     lines+=['## 검증 사례 설계','', '아래 값과 응답은 합성 자료로 만든 기대 결과입니다. 실제 서비스 응답이나 테스트 통과 기록이 아닙니다.','']
     if not view['scenarios']:lines+=['이 조사에서 별도로 설계한 실행 사례는 없습니다.','']
     kinds={'SUCCESS':'정상','FAILURE':'실패','REGRESSION':'회귀'}
     for index,item in enumerate(view['scenarios'],1):
-        lines+=[f'### 사례 {index:02d}. '+inline(item['title']),'',
+        lines+=[f'### 사례 {index:02d}. '+clean(item['title']),'',
             f"유형: {kinds[item['kind']]} / 상태: 설계 완료, 기능 실행 전",'',
-            '**질문:** '+inline(item['question']),'','**기준 시각:** '+inline(item['as_of']),
-            '','**이전 문맥:** '+inline(item['previous_context']),'','**가짜 입력**','',
-            *table(item['inputs']['columns'],item['inputs']['rows']),'','**고정 해석·조회 조건**','',
-            *bullets(item['interpreted_conditions']),'','**기대 결과**','',*bullets(item['expected_results']),
-            '','**다음 문맥:** '+inline(item['next_context']),'','**개발자가 확인할 점**','',
-            *bullets(item['reviewer_checks']),'','근거: '+finding_links(item['finding_ids']),'']
+            '**질문:** '+clean(item['question']),'','**기준 시각:** '+clean(item['as_of']),
+            '','**이전 문맥:** '+clean(item['previous_context']),'','**가짜 입력**','',
+            *make_table(item['inputs']['columns'],item['inputs']['rows']),'','**고정 해석·조회 조건**','',
+            *make_bullets(item['interpreted_conditions']),'','**기대 결과**','',*make_bullets(item['expected_results']),
+            '','**다음 문맥:** '+clean(item['next_context']),'','**개발자가 확인할 점**','',
+            *make_bullets(item['reviewer_checks']),'','근거: '+finding_links(item['finding_ids']),'']
     lines+=['## 개발자가 결정할 정책','']
     if not view['decisions']:lines+=['모델이 제시한 별도 정책 선택 항목은 없습니다.','']
     for index,item in enumerate(view['decisions'],1):
-        lines+=[f'### 결정 {index:02d}. '+inline(item['question']),'','상태: 미결정. 이 문서가 선택지를 승인하지 않습니다.','',
-            *table(['선택지','결과에 미치는 영향'],[[v['choice'],v['impact']] for v in item['choices']]),
+        lines+=[f'### 결정 {index:02d}. '+clean(item['question']),'','상태: 미결정. 이 문서가 선택지를 승인하지 않습니다.','',
+            *make_table(['선택지','결과에 미치는 영향'],[[v['choice'],v['impact']] for v in item['choices']]),
             '','원문: '+unknown_links(item['unknown_ids']),'']
     lines+=['## 검증 범위와 한계','',
         '- 서버 검증: 문서 형식·원문 연결·완료 조건 대응·고정 커밋 출처 대조.',
@@ -142,9 +157,9 @@ def render(document,context,sources):
         '- 자동 출처 대조만으로 설명의 의미적 타당성이 보장되지는 않습니다.','']
     for item in view['limitations']:
         kind='모델 반환 시점의 관측 범위' if item['category']=='MODEL_OBSERVATION' else '추가 근거 필요'
-        lines+=['### '+inline(item['title']),'',f'구분: {kind}','',inline(item['description']),
+        lines+=['### '+clean(item['title']),'',f'구분: {kind}','',clean(item['description']),
             '','원문: '+unknown_links(item['unknown_ids']),'']
-    lines+=['## 부록: 완료 조건과 출처','', '확정 명세: '+inline(context['label']),
+    lines+=['## 부록: 완료 조건과 출처','', '확정 명세: '+clean(context['label']),
             '명세 SHA-256: `'+context['spec_sha256']+'`','',
             '이하 원문은 모델이 반환한 관측 기록입니다. 과거의 파일 생성·검증 미관측 진술을 현재 하네스 상태로 해석하지 않습니다.','']
     unique={};offset=0;finding_refs=[]
@@ -159,18 +174,18 @@ def render(document,context,sources):
     rows=[]
     for index,item in enumerate(document['findings']):rows.append([f'F{index+1:02d}',', '.join(item['criteria']),'; '.join(finding_refs[index])])
     for index,item in enumerate(document['unknowns']):rows.append([f'U{index+1:02d}',', '.join(item['criteria']),'미확정/관측 범위 원문'])
-    lines+=table(['원문 ID','대응 완료 조건','출처 구간'],rows)
+    lines+=make_table(['원문 ID','대응 완료 조건','출처 구간'],rows)
     lines+=['','<details>','<summary>조사 원문과 미확정 항목 펼치기</summary>','',
-            '**모델 원문 요약:** '+inline(document['summary']),'']
+            '**모델 원문 요약:** '+clean(document['summary']),'']
     for index,item in enumerate(document['findings']):
-        lines+=[f'<a id="finding-f{index+1:02d}"></a>',f'### F{index+1:02d}','',inline(item['statement']),'']
+        lines+=[f'<a id="finding-f{index+1:02d}"></a>',f'### F{index+1:02d}','',clean(item['statement']),'']
     for index,item in enumerate(document['unknowns']):
-        lines+=[f'<a id="unknown-u{index+1:02d}"></a>',f'### U{index+1:02d}','',inline(item['question']),
-            '','영향: '+inline(item['impact']),'','후속 확인: '+inline(item['next_action']),'']
+        lines+=[f'<a id="unknown-u{index+1:02d}"></a>',f'### U{index+1:02d}','',clean(item['question']),
+            '','영향: '+clean(item['impact']),'','후속 확인: '+clean(item['next_action']),'']
     lines+=['</details>','','<details>','<summary>파일별 고정 커밋과 해시 펼치기</summary>','']
     for (repository,revision,path,signature),ident in unique.items():
         lines+=[f'<a id="evidence-{ident.lower()}"></a>',f'### {ident}','',
-            '- 저장소: '+inline(repository),'- 파일: `'+inline(path)+'`',
+            '- 저장소: '+clean(repository),'- 파일: `'+inline(path)+'`',
             '- 고정 커밋: `'+revision+'`','- 파일 SHA-256: `'+signature+'`','']
     lines+=['</details>','','문서 양식 버전: 2. 원문·승인·이전 판본은 하네스 이력에 보존됩니다.','']
     # 부록 표에는 서버가 만든 링크를 살린다. 임의 모델 문자열의 HTML은 위에서 이스케이프한다.

@@ -118,6 +118,7 @@ class RevisionCycle(unittest.TestCase):
     def run_revision(self):return self.service.run(self.request,self.binding,self.command)
     def test_happy_path_updates_same_PR_and_preserves_original_approval(self):
         result=self.run_revision();self.assertEqual('R01',result['revision_label']);self.assertEqual(5,result['verification']['passed'])
+        self.assertEqual(2,json.loads(next((self.h.store.directory/'report-revisions').glob('*/document.json')).read_text())['text_render_version'])
         for name,raw in self.original.items():
             if name!='delivery/published.json':self.assertEqual(raw,(self.h.store.directory/name).read_bytes(),name)
         self.assertTrue(self.state['approval']['consumed']);self.assertEqual(1,self.provider.execute.call_count)
