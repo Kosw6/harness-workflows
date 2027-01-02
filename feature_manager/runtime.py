@@ -102,6 +102,9 @@ def record(harness,phase,pr=None):
             proof.update(pr_number=binding['number'],head_sha=binding['head_sha'])
             if level>=6 and current.get('merged') is not True:raise FeatureError('FEATURE_MERGE_REQUIRED')
         if level>=7:
+            if not current.get('merge_commit_sha'):
+                from harness_context.merge_proof import complete_merge_proof
+                current=complete_merge_proof(profile['repository'],binding['number'],current,api.token)
             behavior=harness._latest_post_merge('behavior')
             if not behavior or not all(item['outcome']=='PASS' for item in behavior['request']['results']):raise FeatureError('FEATURE_BEHAVIOR_REQUIRED')
             if behavior['request']['tested_revision']!=current.get('merge_commit_sha'):raise FeatureError('FEATURE_TESTED_REVISION_CHANGED')
