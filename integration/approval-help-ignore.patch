@@ -1,0 +1,11 @@
+--- a/approval_bridge/commands.py
++++ b/approval_bridge/commands.py
+@@ -19,7 +19,7 @@
+     if not isinstance(body,str):return Command('ignore')
+     text=body.strip()
+     first,_,rest=text.partition('\n');first=first.rstrip('\r').strip()
+-    if first.startswith(('#하네스명세','#하네스분해','#하네스구현시작','#하네스동작확인','#하네스회고','#하네스통합확인','#하네스상위')):return Command('ignore')
++    if first.startswith(('#하네스도움말','#하네스명세','#하네스분해','#하네스구현시작','#하네스동작확인','#하네스회고','#하네스통합확인','#하네스상위')):return Command('ignore')
+     match=HEADER.fullmatch(first)
+     if not match:return Command('invalid',reason='COMMAND_HEADER_INVALID') if first.startswith('#하네스') else Command('ignore')
+     action,target=match.groups()

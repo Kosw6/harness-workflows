@@ -1,0 +1,13 @@
+--- a/approval_bridge/post_merge.py
++++ b/approval_bridge/post_merge.py
+@@ -68,6 +68,10 @@
+         pr=self.github.pr_request('GET','/pulls/'+str(binding['number']))
+         assert_pull(pr,self.manifest['repository'],binding['head'],binding['base'],binding['head_sha'])
+         if pr.get('merged') is not True or pr.get('state')!='closed':raise HarnessError('POST_MERGE_NOT_MERGED')
++        if not pr.get('merge_commit_sha'):
++            from harness_context.merge_proof import complete_merge_proof,MergeProofError
++            try:pr=complete_merge_proof(self.manifest['repository'],binding['number'],pr,self.github._credential())
++            except MergeProofError as error:raise HarnessError(str(error)) from None
+         if not re.fullmatch('[a-f0-9]{40}',pr.get('merge_commit_sha') or ''):raise HarnessError('POST_MERGE_MERGE_PROOF_REQUIRED')
+         try:
+             if datetime.fromisoformat(pr['merged_at'].replace('Z','+00:00')).tzinfo is None:raise ValueError()

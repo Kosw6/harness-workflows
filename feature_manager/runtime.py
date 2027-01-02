@@ -32,6 +32,8 @@ def verify_project(root,profile,snapshot,store,api):
         current=check_comment(api.get_comment(record[key]['id']),profile,snapshot['parent_issue'])
         if current!=record[key]:raise FeatureError('FEATURE_APPROVAL_OR_PUBLICATION_CHANGED')
     if (record['approval']['body'] or '').strip()!='#하네스분해승인 '+label(snapshot['version']):raise FeatureError('FEATURE_EXACT_OWNER_APPROVAL_REQUIRED')
+    from .command_revisions import revision_pending
+    if revision_pending(profile,snapshot['parent_issue'],record,api):raise FeatureError('FEATURE_REVISION_PENDING')
     return record
 
 def dependencies(snapshot,key,api):
@@ -98,8 +100,14 @@ def record(harness,phase,pr=None):
             if binding['run_id']!=state['run_id'] or binding['plan_sha256']!=state['plan_sha256'] or current['head']['sha']!=binding['head_sha']:
                 raise FeatureError('FEATURE_PR_CHANGED')
             proof.update(pr_number=binding['number'],head_sha=binding['head_sha'])
+            if binding.get('report_revision'):
+                from work_products.revision import verify_current
+                proof['report_review_view']=verify_current(harness)
             if level>=6 and current.get('merged') is not True:raise FeatureError('FEATURE_MERGE_REQUIRED')
         if level>=7:
+            if not current.get('merge_commit_sha'):
+                from harness_context.merge_proof import complete_merge_proof
+                current=complete_merge_proof(profile['repository'],binding['number'],current,api.token)
             behavior=harness._latest_post_merge('behavior')
             if not behavior or not all(item['outcome']=='PASS' for item in behavior['request']['results']):raise FeatureError('FEATURE_BEHAVIOR_REQUIRED')
             if behavior['request']['tested_revision']!=current.get('merge_commit_sha'):raise FeatureError('FEATURE_TESTED_REVISION_CHANGED')

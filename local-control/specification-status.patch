@@ -1,0 +1,14 @@
+--- a/internal/control/web/app.js
++++ b/internal/control/web/app.js
+@@ -381,7 +381,10 @@
+  }catch(error){byId('requirementNotice').textContent=error.message;}
+ }
+ function renderRequirement(data){
+- selectedIntake=data.intake_id;byId('requirementStatus').textContent=`${data.repository} #${data.issue_number}, ${specificationLabels[data.status]||data.status}`;
++ const modelLabels={NOT_STARTED:'호출 전',CALLING:'로컬 Codex 호출 시도 중',RETURNED:'로컬 Codex 결과 수신',FAILED:'로컬 Codex 호출 중단'};
++ const modelStatus=modelLabels[data.model_call_status]||'이전 실행, 호출 단계 별도 기록 없음';
++ const diagnostic=data.last_error_detail||{};
++ selectedIntake=data.intake_id;byId('requirementStatus').textContent=`${data.repository} #${data.issue_number}, ${specificationLabels[data.status]||data.status}, 시도 ${data.attempts}회, ${modelStatus}${data.last_error?' / '+data.last_error:''}${diagnostic.path?' / '+diagnostic.path:''}${data.failure_stage?' / '+data.failure_stage:''}`;
+  byId('requirementDocument').textContent=data.markdown||'아직 명세안을 작성하지 않았습니다. 제안 생성을 누르면 읽기 전용 로컬 Codex가 실행됩니다.';
+  byId('specificationCommand').textContent=data.approval_command?`${data.approval_command}\n\n수정 요청:\n${data.revision_command}\n수정할 내용을 적어주세요.`:'GitHub 게시 후 S 번호와 명세 확정 표식이 표시됩니다.';
+  byId('requirementPropose').disabled=!['SPEC_READY','SPEC_REVISION_REQUESTED'].includes(data.status);

@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "projects": [
+    {
+      "id": "shop",
+      "description": "주문과 재고 서비스의 예시",
+      "repositories": [
+        {
+          "id": "order-api",
+          "repository": "example/order-api",
+          "checkout": "C:/work/example/order-api",
+          "ref": "refs/heads/main",
+          "description": "주문 API와 업무 규칙",
+          "owns": [
+            "주문 API와 업무 규칙"
+          ],
+          "use_when": "해당 계약과 책임의 근거가 필요할 때",
+          "reference_paths": [
+            "README.md",
+            "docs/",
+            "src/"
+          ],
+          "related": {
+            "inventory-data": "주문에 필요한 재고 자료 계약"
+          }
+        },
+        {
+          "id": "inventory-data",
+          "repository": "example/inventory-data",
+          "checkout": "C:/work/example/inventory-data",
+          "ref": "refs/heads/main",
+          "description": "재고 자료의 저장과 변환",
+          "owns": [
+            "재고 자료의 저장과 변환"
+          ],
+          "use_when": "해당 계약과 책임의 근거가 필요할 때",
+          "reference_paths": [
+            "README.md",
+            "docs/",
+            "src/"
+          ],
+          "related": {
+            "order-api": "재고를 사용하는 API 계약"
+          }
+        }
+      ]
+    }
+  ],
+  "limits": {
+    "max_file_bytes": 262144,
+    "max_read_lines": 200,
+    "max_read_bytes": 32768,
+    "max_bundle_bytes": 262144,
+    "max_search_files": 500,
+    "max_search_bytes": 4194304,
+    "max_results": 20
+  }
+}

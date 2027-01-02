@@ -1,0 +1,48 @@
+--- a/approval_bridge/delivery.py
++++ b/approval_bridge/delivery.py
+@@ -77,6 +77,9 @@
+         state=self.status()
+         if state['status']!='REVIEW_READY' or self.manifest.get('task_registration_version')!=1:
+             raise HarnessError('REGISTERED_VERIFIED_TASK_REQUIRED')
++        current=self.store.directory/'delivery/published.json'
++        if current.exists() and read_json(current).get('report_revision'):
++            raise HarnessError('PR_REPORT_REVISION_ALREADY_PUBLISHED')
+         receipt=verify_worktree(self.root.parent,self.root.name)
+         profile=read_json(self.store.directory/'profile.json')
+         self._result_authority(state);self._check_changes(state)
+--- a/approval_bridge/post_merge.py
++++ b/approval_bridge/post_merge.py
+@@ -82,6 +82,10 @@
+         source={'run_id':state['run_id'],'plan_sha256':state['plan_sha256'],'pr_number':pr['number'],'pr_url':pr['html_url'],
+             'head_sha':binding['head_sha'],'base':binding['base'],'merge_sha':pr['merge_commit_sha'],'merged_at':pr['merged_at'],
+             'plan':plan,'verification_totals':record['totals'],'changed_files':[item['path'] for item in record['sources']]}
++        if self.manifest.get('work_product',{}).get('kind')=='RESEARCH':
++            from work_products.revision import verify_current
++            view=verify_current(self)
++            if view:source['report_review_view']=view
+         if len(json.dumps(source,ensure_ascii=False).encode())>120_000:raise HarnessError('POST_MERGE_CONTEXT_TOO_LARGE')
+         return state,source,digest(source)
+ 
+--- a/approval_bridge/result_publication.py
++++ b/approval_bridge/result_publication.py
+@@ -79,6 +79,9 @@
+                 state, self.approval_policy, analysis, proposal)
+             if actual != recorded:
+                 raise HarnessError('APPROVAL_COMMENT_CHANGED_REVIEW_REQUIRED')
++        if self.manifest.get('work_product',{}).get('kind')=='RESEARCH':
++            from work_products.revision import verify_current
++            verify_current(self)
+         return proposal
+ 
+     def _baseline_bytes(self, state, name):
+--- a/task_queue/store.py
++++ b/task_queue/store.py
+@@ -38,7 +38,7 @@
+ 
+ 
+ class QueueStore:
+-    FUNCTIONS={'sync':8,'get':2,'submit':5,'claim':6,'assert':5,'heartbeat':8,'finish':9,'cancel':3,'expire':2,'recover_verify':7,'confirm_result':6,'link_pr':9,'review_decision':9}
++    FUNCTIONS={'sync':8,'get':2,'submit':5,'claim':6,'assert':5,'heartbeat':8,'finish':9,'cancel':3,'expire':2,'recover_verify':7,'confirm_result':6,'link_pr':9,'review_decision':9,'revise_pr':12}
+     def __init__(self,root,connection_factory=None):self.root=Path(root);self.connection_factory=connection_factory or (lambda:connect(root))
+     def call(self,name,*args):
+         if name not in self.FUNCTIONS or len(args)!=self.FUNCTIONS[name]:raise QueueError('QUEUE_FUNCTION_NOT_ALLOWED')
