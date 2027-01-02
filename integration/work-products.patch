@@ -48,15 +48,83 @@
                  from approval_bridge.progress import for_manifest
 --- a/approval_bridge/implementation_recovery.py
 +++ b/approval_bridge/implementation_recovery.py
-@@ -24,6 +24,8 @@
+@@ -24,12 +24,18 @@
              approval_sha256=digest(state['approval']))
  
      def _failed_retry_source(self, state):
-+        if self.manifest.get('work_product',{}).get('kind')=='RESEARCH':
++        no_call = state.get('last_error') == 'CODEX_CLI_NOT_FOUND'
++        if no_call and (any(self.store.directory.glob('implementation-1-*'))
++                or any((self.store.directory/name).exists() for name in ['research-report.json','verification.xml','verification.log'])):
++            raise HarnessError('RETRY_MODEL_START_UNCONFIRMED')
++        if self.manifest.get('work_product',{}).get('kind')=='RESEARCH' and not no_call:
 +            raise HarnessError('REGISTRATION_RESEARCH_RETRY_REQUIRES_NEW_PLAN')
          if (state['status'] != 'IMPLEMENTATION_FAILED'
              or state.get('implementation_attempts') != 1
              or state.get('last_error') not in {
+                 'FIXED_CONTRACT_VERIFICATION_FAILED',
+                 'CODEX_IMPLEMENTATION_BLOCKED_NO_AUTO_RETRY',
+-                'CODEX_SANDBOX_PREFLIGHT_FAILED'}):
++                'CODEX_SANDBOX_PREFLIGHT_FAILED', 'CODEX_CLI_NOT_FOUND'}):
+             raise HarnessError('NO_CHANGE_RETRY_REVIEW_REQUIRED')
+         approval = state.get('approval') or {}
+         if (not approval.get('consumed') or approval.get('plan_sha256') != state['plan_sha256']
+@@ -74,7 +80,7 @@
+                 return state, dict(outcome='RETRY_ALREADY_PREPARED', implementation_started=False,
+                                    next_attempt=ticket['next_attempt'])
+             binding = self._retry_binding(state)
+-            report = self.codex_factory(self.root, self.store.directory).preflight()
++            report = self._retry_preflight(self.codex_factory(self.root, self.store.directory))
+             self._failed_retry_source(state)
+             if self._retry_binding(state) != binding:
+                 raise HarnessError('RETRY_SOURCE_CHANGED_DURING_PREFLIGHT')
+@@ -116,7 +122,7 @@
+                 or any((self.store.directory / name).exists() for name in ('verification-2.log', 'verification-2.xml'))):
+                 raise HarnessError('RETRY_ARTIFACT_ALREADY_EXISTS_REVIEW_REQUIRED')
+             provider = self.codex_factory(self.root, self.store.directory)
+-            provider.preflight()
++            self._retry_preflight(provider)
+             self._failed_retry_source(state)
+             self._validate_retry(state)
+             if self.manifest.get('progress_contract_version') in (1,2):self._progress_implementation_ready(state,plan)
+@@ -136,8 +142,12 @@
+                 prompt += json.dumps(plan, ensure_ascii=False)
+                 schema = dict(type='object', additionalProperties=False,
+                     properties={'summary': {'type': 'string'}}, required=['summary'])
+-                provider.execute(prompt, schema, phase='implementation-2', writable=True,
+-                                 timeout=self.manifest['implementation_timeout_seconds'])
++                if self.manifest.get('work_product',{}).get('kind')=='RESEARCH':
++                    from work_products.report import complete
++                    complete(self,state,plan,provider,prompt,phase='implementation-2')
++                else:
++                    provider.execute(prompt, schema, phase='implementation-2', writable=True,
++                                     timeout=self.manifest['implementation_timeout_seconds'])
+                 self._check_changes(state)
+                 if self.snapshotter(self.root, self.manifest)['sources'] == state['analysis_snapshot']['sources']:
+                     raise HarnessError('IMPLEMENTATION_NO_SOURCE_CHANGES')
+@@ -157,6 +167,12 @@
+                 self.store.save(state, 'MANUAL_RETRY_STOPPED_NO_AUTOMATIC_RETRY')
+                 raise HarnessError(state['last_error']) from None
+ 
++    def _retry_preflight(self,provider):
++        if self.manifest.get('work_product',{}).get('kind')=='RESEARCH':
++            if provider.auth() != 'CHATGPT':raise HarnessError('CHATGPT_LOGIN_REQUIRED_API_KEYS_NOT_ALLOWED')
++            return {'model_called':False,'sandbox':'read-only','auth':'CHATGPT'}
++        return provider.preflight()
++
+     def _verify_retry(self):
+         """고정 테스트를 그대로 실행하고 두 번째 로그를 별도 이름으로 저장한다."""
+         command = [sys.executable, '-X', 'utf8', '-m', 'pytest', '-q', '-p', 'no:cacheprovider',
+@@ -164,6 +180,10 @@
+             '--junitxml=' + str(self.store.directory / 'verification-2.xml')]
+         if any((self.store.directory / name).exists() for name in ('verification-2.log', 'verification-2.xml')):
+             raise HarnessError('RETRY_ARTIFACT_ALREADY_EXISTS_REVIEW_REQUIRED')
++        if self.manifest.get('work_product',{}).get('kind')=='RESEARCH':
++            from work_products.report import verify
++            verify(self,self.root,self.store.directory/'verification-2.xml',self.store.directory/'verification-2.log')
++            return subprocess.CompletedProcess(args=['trusted-research-contracts'],returncode=0)
+         result = subprocess.run(command, cwd=self.root, env=isolated_environment(self.root),
+             capture_output=True, timeout=120)
+         target = self.store.directory / 'verification-2.log'
 --- a/approval_bridge/progress.py
 +++ b/approval_bridge/progress.py
 @@ -70,9 +70,13 @@

@@ -111,7 +111,7 @@ def render(document, context, sources):
     return '\n'.join(lines)
 
 
-def complete(harness, state, plan, provider, prompt):
+def complete(harness, state, plan, provider, prompt, *, phase='implementation-1'):
     """A 승인을 소비한 기존 실행 단계에서만 호출한다. 모델에는 쓰기 권한을 주지 않는다."""
     from harness.state import HarnessError, digest, write_json
     from .registration import ANALYSIS_GUIDANCE
@@ -127,7 +127,7 @@ def complete(harness, state, plan, provider, prompt):
         '긴 구간은 나누어 조회하고 여러 references로 기록한다. 잘린 요청 구간 전체를 확인했다고 쓰지 않는다. '
         '확인하지 못한 내용은 영향과 다음 확인을 unknowns에 남긴다. '
         '모든 완료 조건을 findings 또는 unknowns에 대응시키며 실제 코드 테스트 통과를 주장하지 않는다.',
-        schema(criteria), phase='implementation-1', writable=False,
+        schema(criteria), phase=phase, writable=False,
         timeout=harness.manifest['implementation_timeout_seconds'])
     if harness.snapshotter(harness.root, harness.manifest) != before:
         raise HarnessError('READ_ONLY_ANALYSIS_CHANGED_SOURCE')

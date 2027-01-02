@@ -154,7 +154,10 @@ class Operations:
                 self.task_action(binding,'sync-requests',['--comment-id',request['source_id']]);result=self.task_action(binding,'revise');next_steps=[step('ANALYSIS_PUBLISH')]
             elif action=='IMPLEMENT_START':
                 state=self.state(binding)
-                if state['status']!='APPROVED' or not state.get('approval') or state['approval'].get('consumed'):raise CommandError('COMMAND_IMPLEMENTATION_APPROVAL_REQUIRED')
+                retry=self.root/'.harness-runs'/binding['worktree']/'implementation-retry.json'
+                retry_ready=state['status']=='IMPLEMENTATION_FAILED' and retry.is_file() and json.loads(retry.read_text(encoding='utf-8')).get('status')=='READY'
+                approved=state['status']=='APPROVED' and state.get('approval') and not state['approval'].get('consumed')
+                if not approved and not retry_ready:raise CommandError('COMMAND_IMPLEMENTATION_APPROVAL_REQUIRED')
                 result=self.task_action(binding,'implement');next_steps=[step('PR_PREPARE')]
             elif action=='PR_PREPARE':result=self.task_action(binding,'prepare-pr');next_steps=[step('PR_PUBLISH')]
             elif action=='PR_PUBLISH':
